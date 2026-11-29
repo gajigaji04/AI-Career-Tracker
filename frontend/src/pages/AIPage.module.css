@@ -79,7 +79,7 @@
 .actionText {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 
 .actionLabel {
@@ -128,7 +128,7 @@
 .historyMeta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   color: var(--color-text-muted);
 }
 
@@ -185,7 +185,7 @@
 .disclaimer {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--space-1-5);
   margin-top: var(--space-5);
   padding: var(--space-3);
   border-radius: var(--radius-md);

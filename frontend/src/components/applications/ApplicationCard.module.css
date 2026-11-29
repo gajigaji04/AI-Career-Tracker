@@ -20,7 +20,7 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   min-width: 0;
 }
 
@@ -68,7 +68,7 @@
 
 .actions {
   display: flex;
-  gap: 2px;
+  gap: var(--space-0-5);
   margin-right: calc(var(--space-2) * -1);
 }
 

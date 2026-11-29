@@ -187,7 +187,7 @@
 .selectedList {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -196,7 +196,7 @@
 .selectedChip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   height: 28px;
   padding: 0 var(--space-2) 0 var(--space-3);
   border: 1px solid var(--color-primary-border);
@@ -216,16 +216,16 @@
 .chipGroup {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
   max-height: 168px;
-  padding: 2px;
+  padding: var(--space-0-5);
   overflow-y: auto;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   height: 30px;
   padding: 0 var(--space-3);
   border: 1px solid var(--color-border-strong);
