@@ -20,17 +20,6 @@ export const APPLICATION_STATUS_LABEL: Record<ApplicationStatus, string> = {
 /** 아직 결과가 나오지 않은 단계 */
 export const IN_PROGRESS_STATUSES: ApplicationStatus[] = ["APPLIED", "DOCUMENT_PASS", "INTERVIEW"];
 
-/** API 응답의 지원 내역 (화면에서 쓰는 필드만) */
-export type ApplicationItem = {
-  id: string;
-  companyName: string;
-  position: string;
-  status: ApplicationStatus;
-  memo?: string | null;
-  appliedAt?: string;
-  createdAt?: string;
-};
-
 export const formatDate = (iso?: string) =>
   iso
     ? new Date(iso).toLocaleDateString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit" })

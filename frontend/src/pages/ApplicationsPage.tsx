@@ -23,8 +23,7 @@ import {
   APPLICATION_STATUS_LABEL,
   formatDate,
 } from "../constants/application";
-import type { ApplicationItem } from "../constants/application";
-import type { ApplicationStatus } from "../api/application";
+import type { Application, ApplicationStatus } from "../api/application";
 import styles from "./ApplicationsPage.module.css";
 
 type ViewMode = "table" | "board";
@@ -48,13 +47,13 @@ export default function ApplicationsPage() {
   const deleteApplication = useDeleteApplication();
 
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [editingApp, setEditingApp] = useState<ApplicationItem | null>(null);
-  const [deletingApp, setDeletingApp] = useState<ApplicationItem | null>(null);
+  const [editingApp, setEditingApp] = useState<Application | null>(null);
+  const [deletingApp, setDeletingApp] = useState<Application | null>(null);
   const [view, setView] = useState<ViewMode>(readViewMode);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
 
-  const applications: ApplicationItem[] = useMemo(() => data?.data ?? [], [data]);
+  const applications: Application[] = useMemo(() => data?.data ?? [], [data]);
 
   const statusCounts = useMemo(() => {
     const counts = Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, 0])) as Record<
@@ -95,7 +94,7 @@ export default function ApplicationsPage() {
     setStatusFilter("ALL");
   };
 
-  const handleEdit = (app: ApplicationItem) => setEditingApp(app);
+  const handleEdit = (app: Application) => setEditingApp(app);
   // 삭제는 확인창에서 한 번 더 확인한 뒤 실행
   const handleDelete = (id: string) =>
     setDeletingApp(applications.find((a) => a.id === id) ?? null);

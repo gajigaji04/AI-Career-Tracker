@@ -86,7 +86,7 @@ describe("RegisterPage - 유효성 검증", () => {
   });
 
   it("유효한 입력이면 register API를 호출하고 로그인 페이지로 이동한다", async () => {
-    vi.mocked(authApi.register).mockResolvedValue({ success: true, data: {} });
+    vi.mocked(authApi.register).mockResolvedValue({ success: true, data: { id: "u1", email: "new@example.com", name: "새사용자", nickname: "새싹" } });
     const user = userEvent.setup();
     renderPage();
 
@@ -142,7 +142,7 @@ describe("RegisterPage - 입력 도움 UI", () => {
   });
 
   it("관심 기술 스택을 고르면 선택 목록에 보이고, × 로 해제하며, 가입 요청에 담긴다", async () => {
-    vi.mocked(authApi.register).mockResolvedValue({ success: true, data: {} });
+    vi.mocked(authApi.register).mockResolvedValue({ success: true, data: { id: "u1", email: "new@example.com", name: "새사용자", nickname: "새싹" } });
     const user = userEvent.setup();
     renderPage();
 

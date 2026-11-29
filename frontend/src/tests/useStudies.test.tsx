@@ -22,7 +22,20 @@ describe("useStudies", () => {
   });
 
   it("성공 시 학습 기록 목록을 반환한다", async () => {
-    const mockData = { success: true, data: [{ id: "1", title: "TS 공부" }] };
+    const mockData = {
+      success: true as const,
+      data: [
+        {
+          id: "1",
+          title: "TS 공부",
+          content: "제네릭 정리",
+          category: "TypeScript",
+          studyTime: 60,
+          studyDate: "2026-11-20T00:00:00.000Z",
+          createdAt: "2026-11-20T00:00:00.000Z",
+        },
+      ],
+    };
     vi.mocked(studyApi.getStudies).mockResolvedValue(mockData);
 
     const { result } = renderHook(() => useStudies(), { wrapper: createWrapper() });

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import RootLayout from "../components/layouts/RootLayout";
 import AuthLayout from "../components/layouts/AuthLayout";
 import { NAV_GROUPS } from "../components/layouts/navItems";
@@ -11,17 +12,19 @@ import { useMe } from "../hooks/useMe";
 vi.mock("../api/auth");
 vi.mock("../hooks/useMe");
 
-function renderApp(path = "/app/dashboard") {
+function renderApp(path = "/app/dashboard", queryClient = new QueryClient()) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/app" element={<RootLayout />}>
-          <Route path="dashboard" element={<p>대시보드 본문</p>} />
-          <Route path="applications" element={<p>지원 현황 본문</p>} />
-        </Route>
-        <Route path="/login" element={<p>로그인 화면</p>} />
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/app" element={<RootLayout />}>
+            <Route path="dashboard" element={<p>대시보드 본문</p>} />
+            <Route path="applications" element={<p>지원 현황 본문</p>} />
+          </Route>
+          <Route path="/login" element={<p>로그인 화면</p>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -94,15 +97,32 @@ describe("RootLayout - 공통 앱 레이아웃", () => {
     expect(screen.getByText("지원 현황 본문")).toBeInTheDocument();
   });
 
-  it("로그아웃하면 API 를 부르고 로그인 화면으로 이동한다", async () => {
+  it("로그아웃하면 API 를 부르고, 캐시를 비운 뒤 로그인 화면으로 이동한다", async () => {
     const user = userEvent.setup();
-    vi.mocked(authApi.logout).mockResolvedValue(undefined as never);
-    renderApp();
+    vi.mocked(authApi.logout).mockResolvedValue(undefined);
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["studies"], { success: true, data: [] });
+    renderApp("/app/dashboard", queryClient);
 
     await user.click(screen.getByRole("button", { name: "로그아웃" }));
 
     expect(authApi.logout).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("로그인 화면")).toBeInTheDocument();
+    // 다음 사용자에게 이전 사용자의 데이터·세션 결과가 남지 않아야 한다
+    expect(queryClient.getQueryData(["studies"])).toBeUndefined();
+  });
+
+  it("로그아웃 API 가 실패해도 캐시를 비우고 로그인 화면으로 이동한다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.logout).mockRejectedValue(new Error("network"));
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["studies"], { success: true, data: [] });
+    renderApp("/app/dashboard", queryClient);
+
+    await user.click(screen.getByRole("button", { name: "로그아웃" }));
+
+    expect(await screen.findByText("로그인 화면")).toBeInTheDocument();
+    expect(queryClient.getQueryData(["studies"])).toBeUndefined();
   });
 
   it("이름이 없으면 아바타에 ? 를 보여 준다", () => {

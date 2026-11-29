@@ -2,16 +2,8 @@ import Badge from "../common/Badge";
 import Button from "../common/Button";
 import Icon from "../common/Icon";
 import { formatMinutes } from "../../utils/format";
+import type { Study } from "../../api/study";
 import styles from "./StudyCard.module.css";
-
-type Study = {
-  id: string;
-  title: string;
-  content: string;
-  category: string;
-  studyTime: number;
-  studyDate?: string;
-};
 
 type StudyCardProps = {
   study: Study;

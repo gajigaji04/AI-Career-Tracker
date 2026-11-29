@@ -4,6 +4,7 @@ import { createBrowserRouter } from "react-router-dom";
 import RootLayout from "../components/layouts/RootLayout";
 import Spinner from "../components/common/Spinner";
 import NotFoundPage from "../pages/NotFoundPage";
+import { GuestOnly, RequireAuth } from "./guards";
 
 const LandingPage = lazy(() => import("../pages/LandingPage"));
 const LoginPage = lazy(() => import("../pages/LoginPage"));
@@ -42,13 +43,14 @@ export const router = createBrowserRouter([
     errorElement: <NotFoundPage />,
   },
   {
-    path: "/login",
-    element: withSuspense(<LoginPage />),
+    // 로그인 전용: 이미 로그인했으면 대시보드로
+    element: <GuestOnly />,
+    children: [
+      { path: "/login", element: withSuspense(<LoginPage />) },
+      { path: "/register", element: withSuspense(<RegisterPage />) },
+    ],
   },
-  {
-    path: "/register",
-    element: withSuspense(<RegisterPage />),
-  },
+  // 비밀번호 재설정·이메일 찾기는 로그인 상태와 관계없이 연다 (메일 링크로 들어올 수 있음)
   {
     path: "/forgot-password",
     element: withSuspense(<ForgotPasswordPage />),
@@ -62,15 +64,21 @@ export const router = createBrowserRouter([
     element: withSuspense(<ResetPasswordPage />),
   },
   {
-    path: "/app",
-    element: <RootLayout />,
+    // 로그인 필요: 세션이 없으면 /login 으로 (원래 경로는 state.from)
+    element: <RequireAuth />,
     children: [
-      { path: "dashboard", element: withSuspense(<DashboardPage />) },
-      { path: "studies", element: withSuspense(<StudiesPage />) },
-      { path: "projects", element: withSuspense(<ProjectsPage />) },
-      { path: "applications", element: withSuspense(<ApplicationsPage />) },
-      { path: "ai", element: withSuspense(<AIPage />) },
-      { path: "resumes", element: withSuspense(<ResumePage />) },
+      {
+        path: "/app",
+        element: <RootLayout />,
+        children: [
+          { path: "dashboard", element: withSuspense(<DashboardPage />) },
+          { path: "studies", element: withSuspense(<StudiesPage />) },
+          { path: "projects", element: withSuspense(<ProjectsPage />) },
+          { path: "applications", element: withSuspense(<ApplicationsPage />) },
+          { path: "ai", element: withSuspense(<AIPage />) },
+          { path: "resumes", element: withSuspense(<ResumePage />) },
+        ],
+      },
     ],
   },
   {

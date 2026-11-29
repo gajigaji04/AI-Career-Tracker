@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { login } from "../api/auth";
+import { ME_QUERY_KEY } from "../hooks/useMe";
+import { getRedirectPath } from "../routes/redirect";
+import type { LoginRedirectState } from "../routes/redirect";
 import AuthLayout from "../components/layouts/AuthLayout";
 import Button from "../components/common/Button";
 import Icon from "../components/common/Icon";
@@ -15,7 +19,11 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const state = location.state as { registered?: boolean; passwordReset?: boolean } | null;
+  const queryClient = useQueryClient();
+  const state = location.state as
+    | ({ registered?: boolean; passwordReset?: boolean } & LoginRedirectState)
+    | null;
+  const redirectPath = getRedirectPath(state?.from);
   const justRegistered = Boolean(state?.registered);
   const justResetPassword = Boolean(state?.passwordReset);
 
@@ -25,7 +33,9 @@ export default function LoginPage() {
 
     try {
       await login(email, password);
-      navigate("/app/dashboard");
+      // 로그인 전에 받은 "세션 없음" 결과를 새 세션으로 갱신해야 라우트 가드가 통과시킨다
+      await queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
+      navigate(redirectPath, { replace: true });
     } catch {
       setError("이메일 또는 비밀번호가 올바르지 않습니다.");
     } finally {

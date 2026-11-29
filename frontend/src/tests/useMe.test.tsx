@@ -23,8 +23,8 @@ describe("useMe", () => {
 
   it("로그인된 사용자 정보를 반환한다", async () => {
     const mockUser = {
-      success: true,
-      data: { id: "1", email: "test@example.com", name: "테스터" },
+      success: true as const,
+      data: { id: "1", email: "test@example.com", name: "테스터", createdAt: "2026-11-01T00:00:00.000Z" },
     };
     vi.mocked(authApi.getMe).mockResolvedValue(mockUser);
 

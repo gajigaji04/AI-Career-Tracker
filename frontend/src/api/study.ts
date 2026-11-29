@@ -1,32 +1,43 @@
 import { api } from "./axios";
+import type { ApiMessage, ApiResponse } from "../types/api";
 
-export const getStudies = async () => {
-  const res = await api.get("/studies");
-  return res.data;
+export type Study = {
+  id: string;
+  title: string;
+  content: string;
+  category: string;
+  /** 분 단위 */
+  studyTime: number;
+  studyDate: string;
+  createdAt: string;
 };
 
-export const createStudy = async (data: {
+export type CreateStudyInput = {
   title: string;
   content: string;
   category: string;
   studyTime: number;
   studyDate: string;
-}) => {
-  const res = await api.post("/studies", data);
+};
+
+export type UpdateStudyInput = Partial<CreateStudyInput>;
+
+export const getStudies = async () => {
+  const res = await api.get<ApiResponse<Study[]>>("/studies");
   return res.data;
 };
 
-export const updateStudy = async (id: string, data: {
-  title?: string;
-  content?: string;
-  category?: string;
-  studyTime?: number;
-}) => {
-  const res = await api.patch(`/studies/${id}`, data);
+export const createStudy = async (data: CreateStudyInput) => {
+  const res = await api.post<ApiResponse<Study>>("/studies", data);
+  return res.data;
+};
+
+export const updateStudy = async (id: string, data: UpdateStudyInput) => {
+  const res = await api.patch<ApiResponse<Study>>(`/studies/${id}`, data);
   return res.data;
 };
 
 export const deleteStudy = async (id: string) => {
-  const res = await api.delete(`/studies/${id}`);
+  const res = await api.delete<ApiMessage>(`/studies/${id}`);
   return res.data;
 };
