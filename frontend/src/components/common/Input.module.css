@@ -1,7 +1,7 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
 .label {
@@ -11,7 +11,7 @@
 }
 
 .labelHint {
-  margin-left: 6px;
+  margin-left: var(--space-1-5);
   font-weight: var(--weight-regular);
   color: var(--color-text-subtle);
 }

@@ -122,6 +122,10 @@
 ### 디자인 시스템
 
 - **디자인 토큰:** 색·간격·모서리·그림자·글자 크기를 `src/index.css` 의 CSS 변수로 정의하고, 모듈 CSS 는 변수만 참조 (라이트 모드 전용)
+  - 간격은 4px 단위(`--space-1`~`--space-16`)에 촘촘한 간격용 `--space-0-5`(2px)·`--space-1-5`(6px), 글자 크기는 `--text-xs`(12px)~`--text-4xl`(36px)와 랜딩 히어로 전용 `--text-display-*`
+  - `src/tests/designTokens.test.ts` 가 미정의 변수, 모듈 CSS 의 색상 코드·토큰 밖 글자 크기, 정해진 값 밖 브레이크포인트를 테스트에서 잡음
+- **반응형 기준:** `1024px`(태블릿: 다단 그리드 축소, 인증 화면 브랜드 패널 숨김) · `768px`(모바일: 사이드바 → 서랍 메뉴 + 상단바) · `480px`(작은 모바일: 폼 1열, 모달·토스트 전체 폭)
+- **공통 레이아웃:** 앱 화면은 `RootLayout`(사이드바 + 모바일 상단바 + 본문 최대 폭 1200px, 본문 건너뛰기 링크), 인증 화면은 `AuthLayout`(브랜드 패널 + 폼 패널). 메뉴는 `navItems.ts` 한 곳에서 정의
 - **폰트:** Pretendard Variable 을 유니코드 범위별 분할 파일(dynamic subset)로 불러와 화면에 쓰인 글자 조각만 내려받음, `font-display: swap`
 - **아이콘:** 외부 라이브러리 없이 공통 `Icon` 컴포넌트(라인 SVG)로 통일
 - **공통 컴포넌트:** Button · Input · PasswordInput · Select · Badge · Card · Table · Modal · PageHeader · EmptyState · PageState · SegmentedControl · Toast
