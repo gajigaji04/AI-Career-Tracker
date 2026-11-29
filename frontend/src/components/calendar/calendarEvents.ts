@@ -11,11 +11,13 @@ export const EVENT_META: Record<
 > = {
   APPLIED: { label: "지원", tone: "applied", badge: "primary" },
   DEADLINE: { label: "마감", tone: "deadline", badge: "danger" },
+  // 아직 지원 전인 채용 공고의 마감 (마감과 같은 색, 라벨로 구분)
+  JOB_POSTING_DEADLINE: { label: "공고 마감", tone: "deadline", badge: "danger" },
   INTERVIEW: { label: "면접", tone: "interview", badge: "warning" },
   STUDY: { label: "학습", tone: "study", badge: "info" },
 };
 
-export const EVENT_TYPE_ORDER: CalendarEventType[] = ["DEADLINE", "INTERVIEW", "APPLIED", "STUDY"];
+export const EVENT_TYPE_ORDER: CalendarEventType[] = ["DEADLINE", "JOB_POSTING_DEADLINE", "INTERVIEW", "APPLIED", "STUDY"];
 
 export const eventTitle = (event: CalendarEvent) =>
   event.type === "STUDY" ? event.title : event.companyName;
@@ -27,11 +29,26 @@ export const eventDetail = (event: CalendarEvent) =>
 export const eventTimeLabel = (event: CalendarEvent) =>
   event.type === "INTERVIEW" ? toTimeLabel(event.date) : null;
 
-export const eventLink = (event: CalendarEvent) =>
-  event.type === "STUDY" ? "/app/studies" : "/app/applications";
+export const eventLink = (event: CalendarEvent) => {
+  if (event.type === "STUDY") return "/app/studies";
+  if (event.type === "JOB_POSTING_DEADLINE") return `/app/job-postings/${event.jobPostingId}`;
+  return "/app/applications";
+};
 
-export const eventKey = (event: CalendarEvent) =>
-  `${event.type}:${event.type === "STUDY" ? event.studyId : event.applicationId}`;
+/** 일정 링크가 가리키는 화면 이름 */
+export const eventLinkLabel = (event: CalendarEvent) => {
+  if (event.type === "STUDY") return "학습 기록";
+  if (event.type === "JOB_POSTING_DEADLINE") return "채용 공고";
+  return "지원 현황";
+};
+
+const eventSourceId = (event: CalendarEvent) => {
+  if (event.type === "STUDY") return event.studyId;
+  if (event.type === "JOB_POSTING_DEADLINE") return event.jobPostingId;
+  return event.applicationId;
+};
+
+export const eventKey = (event: CalendarEvent) => `${event.type}:${eventSourceId(event)}`;
 
 /** 한국 날짜별로 묶는다. 같은 날 안에서는 마감 → 면접(시각순) → 지원 → 학습 */
 export const groupEventsByDate = (events: CalendarEvent[]) => {

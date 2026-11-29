@@ -79,6 +79,9 @@ export const daysInMonth = (year: number, month: number) => new Date(Date.UTC(ye
 
 export const addDays = (key: DateKey, days: number) => fromUtc(toUtc(key) + days * 86_400_000);
 
+/** 두 한국 날짜 사이 일수 (to - from). 같은 날이면 0 */
+export const diffDays = (from: DateKey, to: DateKey) => Math.round((toUtc(to) - toUtc(from)) / 86_400_000);
+
 /** 월 이동. 일이 넘치면 그 달 마지막 날로 (1월 31일 + 1개월 = 2월 28/29일) */
 export const addMonths = (key: DateKey, months: number) => {
   const { year, month, day } = parseDateKey(key);

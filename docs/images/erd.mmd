@@ -1,11 +1,27 @@
 erDiagram
+    USER ||--o{ STUDY : "작성"
+    USER ||--o{ PROJECT : "작성"
+    USER ||--o{ APPLICATION : "작성"
+    USER ||--o{ RESUME : "업로드"
+    USER ||--o{ AI_ANALYSIS : "요청"
+    USER ||--o{ JOB_POSTING : "등록"
+    USER ||--o{ JOB_FIT_ANALYSIS : "요청"
+    APPLICATION ||--o{ AI_ANALYSIS : "기반 (CASCADE)"
+    JOB_POSTING |o--o{ APPLICATION : "지원 내역 생성 (SET NULL)"
+    JOB_POSTING ||--o{ JOB_FIT_ANALYSIS : "적합도 분석 (CASCADE)"
+
     USER {
         string id PK
-        string email
+        string email UK
+        string phone UK
         string password
         string name
-        datetime createdAt
-        datetime updatedAt
+        string nickname
+        string jobTitle
+        enum experienceLevel
+        int yearsOfExperience
+        string_array interestedStack
+        int tokenVersion
     }
     STUDY {
         string id PK
@@ -15,8 +31,6 @@ erDiagram
         string category
         int studyTime
         datetime studyDate
-        datetime createdAt
-        datetime updatedAt
     }
     PROJECT {
         string id PK
@@ -25,31 +39,52 @@ erDiagram
         string description
         string githubUrl
         string deployUrl
-        string techStack
-        datetime createdAt
-        datetime updatedAt
+        string_array techStack
     }
     APPLICATION {
         string id PK
         string userId FK
+        string jobPostingId FK
         string companyName
         string position
-        string status
+        enum status
         datetime appliedAt
+        datetime deadlineAt
+        datetime interviewAt
         string memo
-        datetime createdAt
-        datetime updatedAt
     }
     RESUME {
         string id PK
         string userId FK
         string fileName
         string fileUrl
-        int version
-        datetime createdAt
+        int version "userId+version UK"
     }
-
-    USER ||--o{ STUDY : "has"
-    USER ||--o{ PROJECT : "has"
-    USER ||--o{ APPLICATION : "has"
-    USER ||--o{ RESUME : "has"
+    AI_ANALYSIS {
+        string id PK
+        string userId FK
+        string applicationId FK
+        enum type
+        string content
+    }
+    JOB_POSTING {
+        string id PK
+        string userId FK
+        string companyName
+        string position
+        string url
+        string content
+        datetime deadlineAt
+    }
+    JOB_FIT_ANALYSIS {
+        string id PK
+        string userId FK
+        string jobPostingId FK
+        enum status
+        int score
+        string_array matched
+        string_array missing
+        string_array suggestions
+        string errorMessage
+        datetime completedAt
+    }

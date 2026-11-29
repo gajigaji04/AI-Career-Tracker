@@ -22,7 +22,16 @@ export type CalendarApplicationEvent = {
   status: ApplicationStatus;
 };
 
-export type CalendarEvent = CalendarStudyEvent | CalendarApplicationEvent;
+/** 채용 공고 마감일 (지원 내역이 연결되지 않은 공고만. 연결되면 지원 내역의 DEADLINE 으로 나온다) */
+export type CalendarJobPostingEvent = {
+  type: "JOB_POSTING_DEADLINE";
+  date: string;
+  jobPostingId: string;
+  companyName: string;
+  position: string;
+};
+
+export type CalendarEvent = CalendarStudyEvent | CalendarApplicationEvent | CalendarJobPostingEvent;
 export type CalendarEventType = CalendarEvent["type"];
 
 /** 기간 [from, to) 의 일정. from·to 는 ISO 문자열 */

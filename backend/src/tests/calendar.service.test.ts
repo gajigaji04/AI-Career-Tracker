@@ -4,6 +4,7 @@ vi.mock("../prisma/prisma", () => ({
   prisma: {
     study: { findMany: vi.fn() },
     application: { findMany: vi.fn() },
+    jobPosting: { findMany: vi.fn() },
   },
 }));
 
@@ -13,6 +14,7 @@ import { calendarQuerySchema } from "../validations/calendar.validation";
 
 const mockStudy = vi.mocked(prisma.study);
 const mockApplication = vi.mocked(prisma.application);
+const mockJobPosting = vi.mocked(prisma.jobPosting);
 
 const USER_ID = "user-1";
 // 2026년 11월 (한국 시간) = [10-31T15:00Z, 11-30T15:00Z)
@@ -35,6 +37,7 @@ describe("getCalendarEvents()", () => {
     vi.clearAllMocks();
     mockStudy.findMany.mockResolvedValue([] as never);
     mockApplication.findMany.mockResolvedValue([] as never);
+    mockJobPosting.findMany.mockResolvedValue([] as never);
   });
 
   it("본인 데이터만, 기간 [from, to) 안의 학습일·지원일·마감일·면접일로 조회한다", async () => {
@@ -121,6 +124,38 @@ describe("getCalendarEvents()", () => {
     const events = await getCalendarEvents(USER_ID, FROM, TO);
 
     expect(events.map((e) => e.type)).toEqual(["APPLIED"]);
+  });
+
+  it("채용 공고 마감일은 지원 내역이 연결되지 않은 본인 공고만, 기간 안의 마감일로 조회한다", async () => {
+    await getCalendarEvents(USER_ID, FROM, TO);
+
+    expect(mockJobPosting.findMany).toHaveBeenCalledWith({
+      where: { userId: USER_ID, deadlineAt: { gte: FROM, lt: TO }, applications: { none: {} } },
+      select: { id: true, companyName: true, position: true, deadlineAt: true },
+    });
+  });
+
+  it("채용 공고 마감일을 JOB_POSTING_DEADLINE 일정으로 다른 일정과 날짜순으로 합친다", async () => {
+    mockApplication.findMany.mockResolvedValue([application({})] as never);
+    mockJobPosting.findMany.mockResolvedValue([
+      {
+        id: "posting-1",
+        companyName: "네이버",
+        position: "백엔드 개발자",
+        deadlineAt: new Date("2026-11-02T00:00:00.000Z"),
+      },
+    ] as never);
+
+    const events = await getCalendarEvents(USER_ID, FROM, TO);
+
+    expect(events.map((e) => e.type)).toEqual(["JOB_POSTING_DEADLINE", "APPLIED"]);
+    expect(events[0]).toEqual({
+      type: "JOB_POSTING_DEADLINE",
+      date: new Date("2026-11-02T00:00:00.000Z"),
+      jobPostingId: "posting-1",
+      companyName: "네이버",
+      position: "백엔드 개발자",
+    });
   });
 
   it("일정이 없으면 빈 배열", async () => {

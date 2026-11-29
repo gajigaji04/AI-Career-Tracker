@@ -10,6 +10,7 @@ import {
   eventDetail,
   eventKey,
   eventLink,
+  eventLinkLabel,
   eventTimeLabel,
   eventTitle,
   summarizeDay,
@@ -27,7 +28,7 @@ export default function DayView({ events }: DayViewProps) {
         <EmptyState
           icon="calendar"
           title="이날은 일정이 없습니다"
-          message="지원 내역에 마감일·면접일을 입력하거나 학습 기록을 추가하면 여기에 표시됩니다."
+          message="지원 내역·채용 공고에 마감일·면접일을 입력하거나 학습 기록을 추가하면 여기에 표시됩니다."
         />
       </Card>
     );
@@ -63,11 +64,9 @@ export default function DayView({ events }: DayViewProps) {
               <Link
                 to={eventLink(event)}
                 className={styles.link}
-                aria-label={`${eventTitle(event)} ${meta.label} — ${
-                  event.type === "STUDY" ? "학습 기록" : "지원 현황"
-                }에서 보기`}
+                aria-label={`${eventTitle(event)} ${meta.label} — ${eventLinkLabel(event)}에서 보기`}
               >
-                {event.type === "STUDY" ? "학습 기록" : "지원 현황"}
+                {eventLinkLabel(event)}
                 <Icon name="chevronRight" size={14} />
               </Link>
             </li>

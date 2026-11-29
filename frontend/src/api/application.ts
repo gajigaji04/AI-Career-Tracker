@@ -15,6 +15,8 @@ export type Application = {
   deadlineAt: string | null;
   /** 면접 일시 */
   interviewAt: string | null;
+  /** 채용 공고에서 만든 지원 내역이면 원본 공고 ID */
+  jobPostingId?: string | null;
   createdAt: string;
   updatedAt: string;
 };
