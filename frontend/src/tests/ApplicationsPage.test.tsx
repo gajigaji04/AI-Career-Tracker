@@ -10,9 +10,9 @@ import type { Application } from "../api/application";
 vi.mock("../api/application");
 
 const APPLICATIONS: Application[] = [
-  { id: "a1", companyName: "네오테크", position: "프론트엔드 개발자", status: "INTERVIEW", memo: "2차 면접 준비", appliedAt: "2026-11-16T00:00:00.000Z", createdAt: "2026-11-20T00:00:00.000Z", updatedAt: "2026-11-20T00:00:00.000Z" },
-  { id: "a2", companyName: "블루웨이브", position: "웹 엔지니어", status: "DOCUMENT_PASS", memo: null, appliedAt: "2026-11-19T00:00:00.000Z", createdAt: "2026-11-20T00:00:00.000Z", updatedAt: "2026-11-20T00:00:00.000Z" },
-  { id: "a3", companyName: "스텔라소프트", position: "React 개발자", status: "FINAL_PASS", memo: "처우 협의 완료", appliedAt: "2026-10-29T00:00:00.000Z", createdAt: "2026-11-20T00:00:00.000Z", updatedAt: "2026-11-20T00:00:00.000Z" },
+  { id: "a1", companyName: "네오테크", position: "프론트엔드 개발자", status: "INTERVIEW", memo: "2차 면접 준비", appliedAt: "2026-11-16T00:00:00.000Z", deadlineAt: null, interviewAt: null, createdAt: "2026-11-20T00:00:00.000Z", updatedAt: "2026-11-20T00:00:00.000Z" },
+  { id: "a2", companyName: "블루웨이브", position: "웹 엔지니어", status: "DOCUMENT_PASS", memo: null, appliedAt: "2026-11-19T00:00:00.000Z", deadlineAt: null, interviewAt: null, createdAt: "2026-11-20T00:00:00.000Z", updatedAt: "2026-11-20T00:00:00.000Z" },
+  { id: "a3", companyName: "스텔라소프트", position: "React 개발자", status: "FINAL_PASS", memo: "처우 협의 완료", appliedAt: "2026-10-29T00:00:00.000Z", deadlineAt: null, interviewAt: null, createdAt: "2026-11-20T00:00:00.000Z", updatedAt: "2026-11-20T00:00:00.000Z" },
 ];
 
 function renderPage() {

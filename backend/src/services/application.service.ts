@@ -2,13 +2,30 @@ import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import type { Prisma } from "@prisma/client";
 
+type ApplicationStatus = "APPLIED" | "DOCUMENT_PASS" | "INTERVIEW" | "FINAL_PASS" | "REJECTED";
+
 interface CreateApplicationDto {
   companyName: string;
   position: string;
-  status: "APPLIED" | "DOCUMENT_PASS" | "INTERVIEW" | "FINAL_PASS" | "REJECTED";
+  status: ApplicationStatus;
   appliedAt?: string;
+  deadlineAt?: string;
+  interviewAt?: string;
   memo?: string;
 }
+
+interface UpdateApplicationDto {
+  companyName?: string;
+  position?: string;
+  status?: ApplicationStatus;
+  /** null 이면 날짜를 지운다 */
+  deadlineAt?: string | null;
+  interviewAt?: string | null;
+  memo?: string;
+}
+
+/** 선택 날짜 필드: 값이 있으면 Date, null 이면 지움 */
+const toOptionalDate = (value: string | null) => (value === null ? null : new Date(value));
 
 export const createApplication = async (
   userId: string,
@@ -20,6 +37,8 @@ export const createApplication = async (
       position: data.position,
       status: data.status,
       appliedAt: data.appliedAt ? new Date(data.appliedAt) : new Date(),
+      deadlineAt: data.deadlineAt ? new Date(data.deadlineAt) : null,
+      interviewAt: data.interviewAt ? new Date(data.interviewAt) : null,
       memo: data.memo ?? null,
       userId,
     },
@@ -48,12 +67,7 @@ export const getApplicationById = async (id: string, userId: string) => {
 export const updateApplication = async (
   id: string,
   userId: string,
-  data: {
-    companyName?: string;
-    position?: string;
-    status?: "APPLIED" | "DOCUMENT_PASS" | "INTERVIEW" | "FINAL_PASS" | "REJECTED";
-    memo?: string;
-  },
+  data: UpdateApplicationDto,
 ) => {
   await getApplicationById(id, userId);
 
@@ -62,6 +76,8 @@ export const updateApplication = async (
   if (data.companyName !== undefined) updateData.companyName = data.companyName;
   if (data.position !== undefined) updateData.position = data.position;
   if (data.status !== undefined) updateData.status = data.status;
+  if (data.deadlineAt !== undefined) updateData.deadlineAt = toOptionalDate(data.deadlineAt);
+  if (data.interviewAt !== undefined) updateData.interviewAt = toOptionalDate(data.interviewAt);
   if (data.memo !== undefined) updateData.memo = data.memo;
 
   return prisma.application.update({

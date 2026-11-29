@@ -73,6 +73,8 @@
 | position | String | 지원 포지션 |
 | status | Enum | APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED |
 | appliedAt | DateTime | 지원일 |
+| deadlineAt | DateTime? | 공고 마감일 (캘린더 표시용, 선택) |
+| interviewAt | DateTime? | 면접 일시 (캘린더 표시용, 선택) |
 | memo | String? | 메모 |
 | createdAt / updatedAt | DateTime | 생성일 / 수정일 |
 

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { ToastProvider } from "../components/common/Toast";
 import * as aiApi from "../api/ai";
 import * as applicationApi from "../api/application";
+import * as calendarApi from "../api/calendar";
 import * as dashboardApi from "../api/dashboard";
 import * as projectApi from "../api/project";
 import * as resumeApi from "../api/resume";
@@ -22,9 +23,11 @@ import { useCreateProject, useDeleteProject, useProjects, useUpdateProject } fro
 import { useDeleteResume, useResumes, useUploadResume } from "../hooks/useResume";
 import { useCreateStudy, useDeleteStudy, useStudies, useUpdateStudy } from "../hooks/useStudies";
 import { useCountUp } from "../hooks/useCountUp";
+import { useCalendarEvents } from "../hooks/useCalendar";
 
 vi.mock("../api/ai");
 vi.mock("../api/application");
+vi.mock("../api/calendar");
 vi.mock("../api/dashboard");
 vi.mock("../api/project");
 vi.mock("../api/resume");
@@ -211,6 +214,19 @@ describe("변경 요청 훅 (생성·수정·삭제·AI 생성)", () => {
     expect(await screen.findByText(c.successMessage)).toBeInTheDocument();
   });
 
+  const CALENDAR_SOURCES = MUTATIONS.filter((c) => ["applications", "studies"].includes(c.invalidatedKey[0] as string));
+
+  it.each(CALENDAR_SOURCES)("$name: 성공하면 캘린더 일정도 다시 불러온다", async (c) => {
+    vi.mocked(c.apiFn).mockResolvedValue(OK);
+    const { wrapper, invalidateSpy } = setup();
+    const { result } = renderHook(() => c.useHook(), { wrapper });
+
+    act(() => result.current.mutate(c.variables as never));
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["calendar"] });
+  });
+
   it.each(MUTATIONS)("$name: 실패하면 목록은 그대로 두고 오류 알림을 띄운다", async (c) => {
     vi.mocked(c.apiFn).mockRejectedValue(new Error("server"));
     const { wrapper, invalidateSpy } = setup();
@@ -244,6 +260,44 @@ describe("조회 훅", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(body);
+  });
+
+  it("useCalendarEvents: 기간으로 조회하고, 기간을 바꾸는 동안 이전 결과를 유지한다", async () => {
+    const november = { success: true as const, data: [] };
+    const december = {
+      success: true as const,
+      data: [
+        {
+          type: "STUDY" as const,
+          date: "2026-12-01T00:00:00.000Z",
+          studyId: "s1",
+          title: "T",
+          category: "FE",
+          studyTime: 30,
+        },
+      ],
+    };
+    let resolveDecember!: (value: typeof december) => void;
+    vi.mocked(calendarApi.getCalendarEvents)
+      .mockResolvedValueOnce(november)
+      .mockReturnValueOnce(new Promise((resolve) => (resolveDecember = resolve)));
+    const { wrapper } = setup();
+
+    const { result, rerender } = renderHook(({ from, to }) => useCalendarEvents(from, to), {
+      wrapper,
+      initialProps: { from: "2026-11-01", to: "2026-12-01" },
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(calendarApi.getCalendarEvents).toHaveBeenCalledWith("2026-11-01", "2026-12-01");
+
+    rerender({ from: "2026-12-01", to: "2027-01-01" });
+    // 12월을 불러오는 동안 11월 결과를 보여 준다
+    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.data).toEqual(november);
+
+    resolveDecember(december);
+    await waitFor(() => expect(result.current.data).toEqual(december));
+    expect(result.current.isPlaceholderData).toBe(false);
   });
 
   it("useAiAnalyses: 지원 내역을 고르기 전에는 요청하지 않는다", async () => {

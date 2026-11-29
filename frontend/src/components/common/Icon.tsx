@@ -219,6 +219,7 @@ const ICONS = {
   moreHorizontal: (
     <path d="M5 12h.01M12 12h.01M19 12h.01" />
   ),
+  chevronLeft: <path d="m15 6-6 6 6 6" />,
 } as const;
 
 export type IconName = keyof typeof ICONS;

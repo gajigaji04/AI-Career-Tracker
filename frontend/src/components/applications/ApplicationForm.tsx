@@ -6,6 +6,7 @@ import Select from "../common/Select";
 import Button from "../common/Button";
 import type { ApplicationStatus } from "../../api/application";
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABEL } from "../../constants/application";
+import { fromDateTimeInputValue, toDateKey, toDateTimeInputValue } from "../../utils/date";
 import styles from "./ApplicationForm.module.css";
 
 const STATUS_OPTIONS = APPLICATION_STATUSES.map((value) => ({
@@ -17,39 +18,78 @@ const applicationSchema = z.object({
   companyName: z.string().min(1, "회사명을 입력해주세요."),
   position: z.string().min(1, "포지션을 입력해주세요."),
   status: z.enum(["APPLIED", "DOCUMENT_PASS", "INTERVIEW", "FINAL_PASS", "REJECTED"]),
+  // <input type="date"> "YYYY-MM-DD", <input type="datetime-local"> "YYYY-MM-DDTHH:mm" (한국 시각)
+  deadlineAt: z.string(),
+  interviewAt: z.string(),
   memo: z.string().optional(),
 });
 
 type ApplicationFormValues = z.infer<typeof applicationSchema>;
-type ApplicationFormData = {
+
+/**
+ * 제출 값. 날짜는 서버로 보낼 형태로 바꿔서 준다.
+ * - 새로 만들 때: 비운 날짜는 undefined (보내지 않음)
+ * - 수정할 때: 비운 날짜는 null (입력했던 날짜를 지움)
+ */
+export type ApplicationFormData = {
   companyName: string;
   position: string;
   status: ApplicationStatus;
+  deadlineAt?: string | null;
+  interviewAt?: string | null;
+  memo?: string;
+};
+
+/** 수정할 지원 내역 (서버 값 그대로: 날짜는 ISO 또는 null) */
+type ApplicationInitialData = {
+  companyName: string;
+  position: string;
+  status: ApplicationStatus;
+  deadlineAt?: string | null;
+  interviewAt?: string | null;
   memo?: string;
 };
 
 type ApplicationFormProps = {
   onSubmit: (data: ApplicationFormData) => void;
   onCancel?: () => void;
-  initialData?: ApplicationFormData;
+  initialData?: ApplicationInitialData;
 };
+
+const toFormValues = (data?: ApplicationInitialData): ApplicationFormValues => ({
+  companyName: data?.companyName ?? "",
+  position: data?.position ?? "",
+  status: data?.status ?? "APPLIED",
+  deadlineAt: data?.deadlineAt ? toDateKey(data.deadlineAt) : "",
+  interviewAt: data?.interviewAt ? toDateTimeInputValue(data.interviewAt) : "",
+  memo: data?.memo ?? "",
+});
 
 export default function ApplicationForm({
   onSubmit: onFormSubmit,
   onCancel,
   initialData,
 }: ApplicationFormProps) {
+  const isEdit = !!initialData;
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm<ApplicationFormValues>({
     resolver: zodResolver(applicationSchema),
-    defaultValues: initialData ?? { companyName: "", position: "", status: "APPLIED", memo: "" },
+    defaultValues: toFormValues(initialData),
   });
 
   const submit = (values: ApplicationFormValues) => {
-    onFormSubmit({ ...values, memo: values.memo || undefined });
+    const empty = isEdit ? null : undefined;
+    onFormSubmit({
+      companyName: values.companyName,
+      position: values.position,
+      status: values.status,
+      deadlineAt: values.deadlineAt || empty,
+      interviewAt: values.interviewAt ? fromDateTimeInputValue(values.interviewAt) : empty,
+      memo: values.memo || undefined,
+    });
   };
 
   return (
@@ -69,6 +109,10 @@ export default function ApplicationForm({
         />
       </div>
       <Select label="전형 단계" options={STATUS_OPTIONS} {...register("status")} />
+      <div className={styles.row}>
+        <Input label="공고 마감일" labelHint="선택" type="date" {...register("deadlineAt")} />
+        <Input label="면접 일시" labelHint="선택" type="datetime-local" {...register("interviewAt")} />
+      </div>
       <Input
         label="메모"
         placeholder="메모 (선택)"
@@ -81,7 +125,7 @@ export default function ApplicationForm({
             취소
           </Button>
         )}
-        <Button type="submit">{initialData ? "저장" : "추가"}</Button>
+        <Button type="submit">{isEdit ? "저장" : "추가"}</Button>
       </div>
     </form>
   );

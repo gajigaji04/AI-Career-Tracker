@@ -303,7 +303,13 @@ export default function ApplicationsPage() {
         <ApplicationForm
           onSubmit={(formData) => {
             createApplication.mutate(
-              { ...formData, appliedAt: new Date().toISOString() },
+              {
+                ...formData,
+                // 새로 만들 때 폼은 비운 날짜를 undefined 로 준다 (null 은 수정 때만)
+                deadlineAt: formData.deadlineAt ?? undefined,
+                interviewAt: formData.interviewAt ?? undefined,
+                appliedAt: new Date().toISOString(),
+              },
               { onSuccess: () => setIsAddOpen(false) },
             );
           }}
@@ -339,6 +345,8 @@ export default function ApplicationsPage() {
               companyName: editingApp.companyName,
               position: editingApp.position,
               status: editingApp.status,
+              deadlineAt: editingApp.deadlineAt,
+              interviewAt: editingApp.interviewAt,
               memo: editingApp.memo ?? undefined,
             }}
             onSubmit={(formData) => {

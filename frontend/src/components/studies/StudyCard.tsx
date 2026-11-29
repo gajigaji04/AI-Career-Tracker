@@ -2,6 +2,7 @@ import Badge from "../common/Badge";
 import Button from "../common/Button";
 import Icon from "../common/Icon";
 import { formatMinutes } from "../../utils/format";
+import { toDateKey } from "../../utils/date";
 import type { Study } from "../../api/study";
 import styles from "./StudyCard.module.css";
 
@@ -48,7 +49,7 @@ export default function StudyCard({ study, onEdit, onDelete }: StudyCardProps) {
         {study.studyDate && (
           <span className={styles.metaItem}>
             <Icon name="calendar" size={14} />
-            <span className="num">{new Date(study.studyDate).toLocaleDateString("ko-KR")}</span>
+            <span className="num">{toDateKey(study.studyDate).replaceAll("-", ". ")}.</span>
           </span>
         )}
       </div>

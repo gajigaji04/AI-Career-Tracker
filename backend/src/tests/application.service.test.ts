@@ -75,9 +75,28 @@ describe("ApplicationService", () => {
           position: createDto.position,
           status: createDto.status,
           appliedAt: new Date(createDto.appliedAt),
+          deadlineAt: null,
+          interviewAt: null,
           memo: createDto.memo,
           userId: USER_ID,
         },
+      });
+    });
+
+    it("공고 마감일·면접 일시가 있으면 Date 로 저장해야 한다", async () => {
+      mockApplication.create.mockResolvedValue(fakeApplication as never);
+
+      await createApplication(USER_ID, {
+        ...createDto,
+        deadlineAt: "2026-07-10",
+        interviewAt: "2026-07-15T14:00:00+09:00",
+      });
+
+      expect(mockApplication.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          deadlineAt: new Date("2026-07-10"),
+          interviewAt: new Date("2026-07-15T05:00:00.000Z"),
+        }),
       });
     });
 
@@ -189,6 +208,33 @@ describe("ApplicationService", () => {
       expect(mockApplication.update).toHaveBeenCalledWith({
         where: { id: APPLICATION_ID },
         data: updateData,
+      });
+    });
+
+    it("마감일·면접 일시는 값이면 Date 로 바꾸고, null 이면 지운다", async () => {
+      mockApplication.findFirst.mockResolvedValue(fakeApplication as never);
+      mockApplication.update.mockResolvedValue(updatedApplication as never);
+
+      await updateApplication(APPLICATION_ID, USER_ID, {
+        deadlineAt: "2026-07-20",
+        interviewAt: null,
+      });
+
+      expect(mockApplication.update).toHaveBeenCalledWith({
+        where: { id: APPLICATION_ID },
+        data: { deadlineAt: new Date("2026-07-20"), interviewAt: null },
+      });
+    });
+
+    it("마감일·면접 일시를 보내지 않으면 기존 값을 건드리지 않는다", async () => {
+      mockApplication.findFirst.mockResolvedValue(fakeApplication as never);
+      mockApplication.update.mockResolvedValue(updatedApplication as never);
+
+      await updateApplication(APPLICATION_ID, USER_ID, { memo: "메모만 수정" });
+
+      expect(mockApplication.update).toHaveBeenCalledWith({
+        where: { id: APPLICATION_ID },
+        data: { memo: "메모만 수정" },
       });
     });
 

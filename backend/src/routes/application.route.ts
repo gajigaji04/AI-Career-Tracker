@@ -48,6 +48,14 @@ const router = Router();
  *               appliedAt:
  *                 type: string
  *                 example: "2026-06-15"
+ *               deadlineAt:
+ *                 type: string
+ *                 description: 공고 마감일 (선택)
+ *                 example: "2026-06-30"
+ *               interviewAt:
+ *                 type: string
+ *                 description: 면접 일시 (선택, ISO 8601)
+ *                 example: "2026-07-03T14:00:00+09:00"
  *               memo:
  *                 type: string
  *                 example: 서류 제출 완료
@@ -129,11 +137,21 @@ router.get("/:id", authenticate, applicationController.getApplicationById);
  *               status:
  *                 type: string
  *                 enum: [APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED]
+ *               deadlineAt:
+ *                 type: string
+ *                 nullable: true
+ *                 description: 공고 마감일. null 이면 지움
+ *               interviewAt:
+ *                 type: string
+ *                 nullable: true
+ *                 description: 면접 일시. null 이면 지움
  *               memo:
  *                 type: string
  *     responses:
  *       200:
  *         description: 수정 성공
+ *       400:
+ *         description: 검증 실패 (날짜 형식 오류, 스키마에 없는 필드 포함)
  *       404:
  *         description: 존재하지 않음
  */

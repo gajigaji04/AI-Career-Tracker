@@ -11,6 +11,7 @@ import applicationRouter from "./routes/application.route";
 import dashboardRouter from "./routes/dashboard.route";
 import aiRouter from "./routes/ai.route";
 import resumeRouter from "./routes/resume.route";
+import calendarRouter from "./routes/calendar.route";
 
 import { errorHandler } from "./middlewares/error.middleware";
 import { prisma } from "./prisma/prisma";
@@ -57,6 +58,7 @@ app.use("/applications", applicationRouter);
 app.use("/dashboard", dashboardRouter);
 app.use("/ai", aiRouter);
 app.use("/resumes", resumeRouter);
+app.use("/calendar", calendarRouter);
 
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 

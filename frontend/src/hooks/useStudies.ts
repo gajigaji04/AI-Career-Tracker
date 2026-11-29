@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getStudies, createStudy, updateStudy, deleteStudy } from "../api/study";
+import { CALENDAR_QUERY_KEY } from "./useCalendar";
 import { useToast } from "../components/common/Toast";
 
 export const useStudies = () => {
@@ -17,6 +18,7 @@ export const useCreateStudy = () => {
     mutationFn: createStudy,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["studies"] });
+      queryClient.invalidateQueries({ queryKey: CALENDAR_QUERY_KEY });
       showToast("학습 기록을 추가했습니다.");
     },
     onError: () => {
@@ -34,6 +36,7 @@ export const useUpdateStudy = () => {
       updateStudy(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["studies"] });
+      queryClient.invalidateQueries({ queryKey: CALENDAR_QUERY_KEY });
       showToast("학습 기록을 수정했습니다.");
     },
     onError: () => {
@@ -50,6 +53,7 @@ export const useDeleteStudy = () => {
     mutationFn: deleteStudy,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["studies"] });
+      queryClient.invalidateQueries({ queryKey: CALENDAR_QUERY_KEY });
       showToast("학습 기록을 삭제했습니다.");
     },
     onError: () => {
