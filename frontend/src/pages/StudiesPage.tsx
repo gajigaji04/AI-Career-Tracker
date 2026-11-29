@@ -15,16 +15,8 @@ import EmptyState from "../components/common/EmptyState";
 import PageHeader from "../components/common/PageHeader";
 import PageState from "../components/common/PageState";
 import { formatMinutes } from "../utils/format";
+import type { Study } from "../api/study";
 import styles from "./StudiesPage.module.css";
-
-type Study = {
-  id: string;
-  title: string;
-  content: string;
-  category: string;
-  studyTime: number;
-  studyDate?: string;
-};
 
 export default function StudiesPage() {
   const { data, isLoading, isError, refetch } = useStudies();

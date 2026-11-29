@@ -14,7 +14,7 @@ import Select from "../components/common/Select";
 import Spinner from "../components/common/Spinner";
 import { useToast } from "../components/common/Toast";
 import { formatDate } from "../constants/application";
-import type { ApplicationItem } from "../constants/application";
+import type { Application } from "../api/application";
 import type { AiAnalysis, AiAnalysisType } from "../api/ai";
 import styles from "./AIPage.module.css";
 
@@ -41,7 +41,7 @@ export default function AIPage() {
   const generateCoverLetter = useGenerateCoverLetter();
   const generateInterviewQuestions = useGenerateInterviewQuestions();
 
-  const applications: ApplicationItem[] = appData?.data ?? [];
+  const applications: Application[] = appData?.data ?? [];
   const analyses: AiAnalysis[] = analysesData?.data ?? [];
   const selectedApp = applications.find((a) => a.id === selectedAppId);
 

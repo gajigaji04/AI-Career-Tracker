@@ -9,6 +9,8 @@ type PageStateProps = {
   errorMessage?: string;
   /** 주면 오류 화면에 "다시 시도" 버튼이 나온다 (예: query.refetch) */
   onRetry?: () => void;
+  /** 레이아웃 밖(라우트 가드 등)에서 화면 전체 높이 가운데에 표시 */
+  fullPage?: boolean;
   children: React.ReactNode;
 };
 
@@ -17,11 +19,14 @@ export default function PageState({
   isError,
   errorMessage,
   onRetry,
+  fullPage = false,
   children,
 }: PageStateProps) {
+  const stateClass = `${styles.state} ${fullPage ? styles.fullPage : ""}`;
+
   if (isLoading) {
     return (
-      <div className={styles.state} aria-live="polite">
+      <div className={stateClass} aria-live="polite">
         <Spinner size={22} />
         <span className={styles.loadingText}>불러오는 중...</span>
       </div>
@@ -30,7 +35,7 @@ export default function PageState({
 
   if (isError) {
     return (
-      <div className={`${styles.state} ${styles.error}`} role="alert">
+      <div className={`${stateClass} ${styles.error}`} role="alert">
         <span className={styles.errorIcon}>
           <Icon name="alertCircle" size={20} />
         </span>

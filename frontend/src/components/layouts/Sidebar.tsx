@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../hooks/useMe";
 import { logout } from "../../api/auth";
 import Icon from "../common/Icon";
@@ -14,14 +15,21 @@ type SidebarProps = {
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const { data } = useMe();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   const name = data?.data?.name?.trim();
   const email = data?.data?.email;
 
   const handleLogout = async () => {
-    await logout();
-    navigate("/login");
+    try {
+      await logout();
+    } catch {
+      // 서버 오류여도 화면에서는 로그아웃을 진행한다 (쿠키가 남으면 다음 요청에서 다시 확인됨)
+    }
+    // 이전 사용자 데이터·세션 결과가 남으면 로그인 화면 가드가 대시보드로 되돌려 보낸다
+    queryClient.clear();
+    navigate("/login", { replace: true });
   };
 
   // 모바일 서랍: 열리면 닫기 버튼으로 포커스, Esc 로 닫기

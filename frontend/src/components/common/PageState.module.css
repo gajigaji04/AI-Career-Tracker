@@ -9,6 +9,10 @@
   font-size: var(--text-base);
 }
 
+.fullPage {
+  min-height: 100svh;
+}
+
 .loadingText {
   color: var(--color-text-muted);
 }

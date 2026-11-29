@@ -1,12 +1,12 @@
 import Button from "../common/Button";
 import Icon from "../common/Icon";
 import { formatDate } from "../../constants/application";
-import type { ApplicationItem } from "../../constants/application";
+import type { Application } from "../../api/application";
 import styles from "./ApplicationCard.module.css";
 
 type ApplicationCardProps = {
-  application: ApplicationItem;
-  onEdit: (application: ApplicationItem) => void;
+  application: Application;
+  onEdit: (application: Application) => void;
   onDelete: (id: string) => void;
 };
 

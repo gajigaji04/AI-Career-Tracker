@@ -1,0 +1,148 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
+import { api } from "../api/axios";
+import * as authApi from "../api/auth";
+import * as aiApi from "../api/ai";
+import * as applicationApi from "../api/application";
+import * as dashboardApi from "../api/dashboard";
+import * as projectApi from "../api/project";
+import * as resumeApi from "../api/resume";
+import * as studyApi from "../api/study";
+
+// 각 API 함수가 올바른 메서드·경로·본문으로 요청하고, 응답 본문(response.data)을 그대로 돌려주는지 확인한다
+let requests: InternalAxiosRequestConfig[] = [];
+const BODY = { success: true, data: { ok: true } };
+
+const recordingAdapter: AxiosAdapter = async (config) => {
+  requests.push(config);
+  return { data: BODY, status: 200, statusText: "OK", headers: {}, config };
+};
+
+const lastRequest = () => {
+  const config = requests.at(-1)!;
+  const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
+  return { method: config.method?.toUpperCase(), url: config.url, body };
+};
+
+type Case = [name: string, call: () => Promise<unknown>, method: string, url: string, body?: unknown];
+
+const CASES: Case[] = [
+  ["login", () => authApi.login("a@b.com", "pw"), "POST", "/auth/login", { email: "a@b.com", password: "pw" }],
+  [
+    "register",
+    () => authApi.register({ email: "a@b.com", password: "pw", name: "이름", nickname: "닉" }),
+    "POST",
+    "/auth/register",
+    { email: "a@b.com", password: "pw", name: "이름", nickname: "닉" },
+  ],
+  ["forgotPassword", () => authApi.forgotPassword("a@b.com"), "POST", "/auth/forgot-password", { email: "a@b.com" }],
+  [
+    "resetPassword",
+    () => authApi.resetPassword("tok", "pw"),
+    "POST",
+    "/auth/reset-password",
+    { token: "tok", password: "pw" },
+  ],
+  [
+    "requestFindEmail",
+    () => authApi.requestFindEmail("01012345678"),
+    "POST",
+    "/auth/find-email/request",
+    { phone: "01012345678" },
+  ],
+  [
+    "verifyFindEmail",
+    () => authApi.verifyFindEmail("01012345678", "123456"),
+    "POST",
+    "/auth/find-email/verify",
+    { phone: "01012345678", code: "123456" },
+  ],
+  ["getMe", () => authApi.getMe(), "GET", "/auth/me"],
+  ["generateCoverLetter", () => aiApi.generateCoverLetter("app1"), "POST", "/ai/cover-letter", { applicationId: "app1" }],
+  [
+    "generateInterviewQuestions",
+    () => aiApi.generateInterviewQuestions("app1"),
+    "POST",
+    "/ai/interview-questions",
+    { applicationId: "app1" },
+  ],
+  ["getAiAnalyses", () => aiApi.getAiAnalyses("app1"), "GET", "/ai/analyses/app1"],
+  ["getApplications", () => applicationApi.getApplications(), "GET", "/applications"],
+  [
+    "createApplication",
+    () => applicationApi.createApplication({ companyName: "회사", position: "FE", status: "APPLIED" }),
+    "POST",
+    "/applications",
+    { companyName: "회사", position: "FE", status: "APPLIED" },
+  ],
+  [
+    "updateApplication",
+    () => applicationApi.updateApplication("a1", { status: "INTERVIEW" }),
+    "PATCH",
+    "/applications/a1",
+    { status: "INTERVIEW" },
+  ],
+  ["deleteApplication", () => applicationApi.deleteApplication("a1"), "DELETE", "/applications/a1"],
+  ["getDashboard", () => dashboardApi.getDashboard(), "GET", "/dashboard"],
+  ["getProjects", () => projectApi.getProjects(), "GET", "/projects"],
+  [
+    "createProject",
+    () => projectApi.createProject({ title: "P", description: "D", techStack: "React, TS" }),
+    "POST",
+    "/projects",
+    { title: "P", description: "D", techStack: "React, TS" },
+  ],
+  ["updateProject", () => projectApi.updateProject("p1", { title: "P2" }), "PATCH", "/projects/p1", { title: "P2" }],
+  ["deleteProject", () => projectApi.deleteProject("p1"), "DELETE", "/projects/p1"],
+  ["getResumes", () => resumeApi.getResumes(), "GET", "/resumes"],
+  ["deleteResume", () => resumeApi.deleteResume("r1"), "DELETE", "/resumes/r1"],
+  ["getStudies", () => studyApi.getStudies(), "GET", "/studies"],
+  [
+    "createStudy",
+    () =>
+      studyApi.createStudy({ title: "T", content: "C", category: "FE", studyTime: 30, studyDate: "2026-11-20" }),
+    "POST",
+    "/studies",
+    { title: "T", content: "C", category: "FE", studyTime: 30, studyDate: "2026-11-20" },
+  ],
+  ["updateStudy", () => studyApi.updateStudy("s1", { studyTime: 45 }), "PATCH", "/studies/s1", { studyTime: 45 }],
+  ["deleteStudy", () => studyApi.deleteStudy("s1"), "DELETE", "/studies/s1"],
+];
+
+describe("API 모듈", () => {
+  const originalAdapter = api.defaults.adapter;
+
+  beforeEach(() => {
+    requests = [];
+    api.defaults.adapter = recordingAdapter;
+  });
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  it.each(CASES)("%s → %s %s", async (_name, call, method, url, body) => {
+    const result = await call();
+
+    expect(lastRequest()).toEqual({ method: method.toUpperCase(), url, body });
+    expect(result).toEqual(BODY);
+  });
+
+  it("logout 은 POST /auth/logout 을 보내고 값을 돌려주지 않는다", async () => {
+    await expect(authApi.logout()).resolves.toBeUndefined();
+    expect(lastRequest()).toMatchObject({ method: "POST", url: "/auth/logout" });
+  });
+
+  it("uploadResume 은 파일을 multipart 의 file 필드로 보낸다", async () => {
+    const file = new File(["%PDF-1.4"], "resume.pdf", { type: "application/pdf" });
+
+    const result = await resumeApi.uploadResume(file);
+
+    const config = requests.at(-1)!;
+    expect(config.method).toBe("post");
+    expect(config.url).toBe("/resumes");
+    expect(config.data).toBeInstanceOf(FormData);
+    expect((config.data as FormData).get("file")).toBe(file);
+    expect(result).toEqual(BODY);
+  });
+});

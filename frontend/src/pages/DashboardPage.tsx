@@ -16,7 +16,7 @@ import {
   IN_PROGRESS_STATUSES,
   formatDate,
 } from "../constants/application";
-import type { ApplicationItem } from "../constants/application";
+import type { Application } from "../api/application";
 import styles from "./DashboardPage.module.css";
 
 export default function DashboardPage() {
@@ -25,9 +25,9 @@ export default function DashboardPage() {
   const applicationsQuery = useApplication();
 
   const counts = dashboard.data?.data;
-  const applications: ApplicationItem[] = applicationsQuery.data?.data ?? [];
+  const applications: Application[] = applicationsQuery.data?.data ?? [];
 
-  const countOf = (status: ApplicationItem["status"]) =>
+  const countOf = (status: Application["status"]) =>
     applications.filter((a) => a.status === status).length;
 
   const chartData = APPLICATION_STATUSES.map((status) => ({ status, count: countOf(status) }));

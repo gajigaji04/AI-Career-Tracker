@@ -114,8 +114,12 @@ export default function ProjectsPage() {
         {editingProject && (
           <ProjectForm
             initialData={{
-              ...editingProject,
+              title: editingProject.title,
+              description: editingProject.description,
               techStack: editingProject.techStack.join(", "),
+              // 서버는 빈 URL 을 null 로 준다. 입력란 값은 null 이 될 수 없으므로 빈 문자열로 바꾼다
+              githubUrl: editingProject.githubUrl ?? "",
+              deployUrl: editingProject.deployUrl ?? "",
             }}
             onSubmit={(formData) => {
               updateProject.mutate(
