@@ -11,7 +11,7 @@ Browser ──HTTPS──▶ Nginx (frontend 컨테이너, 443)
                                     │
              route → [rateLimit] → authenticate → validate(Zod) → controller → service → Prisma ─▶ PostgreSQL (RDS)
                                                                                      ├─▶ S3 (이력서, 서명 URL)
-                                                                                     ├─▶ Groq (AI, 25초 타임아웃)
+                                                                                     ├─▶ Groq (AI, 25초 타임아웃 · 재시도 1회)
                                                                                      ├─▶ Resend (비밀번호 재설정 메일)
                                                                                      └─▶ Solapi (아이디 찾기 SMS)
 ```
@@ -19,6 +19,18 @@ Browser ──HTTPS──▶ Nginx (frontend 컨테이너, 443)
 - 계층: `route`(경로·미들웨어 조합, Swagger 주석) → `controller`(요청/응답만) → `service`(비즈니스 로직 + Prisma 쿼리, 소유권 확인)
 - 에러: 예상 가능한 실패는 `AppError(message, status)` → `errorHandler` 가 상태 코드로 응답, 그 외는 500 + pino 로그
 - 인증: httpOnly 쿠키(Access 1시간 / Refresh 30일), Refresh 는 `tokenVersion` 으로 서버 측 무효화
+- 동시 요청: 공고로 지원 내역 만들기·적합도 분석 요청은 트랜잭션 안에서 공고 행을 `SELECT ... FOR UPDATE` 로 잠가 중복 생성을 막는다 (409)
+
+## AI 호출
+
+| 기능 | 입력 | 저장 |
+| --- | --- | --- |
+| 자기소개서·면접 질문 (`/ai`) | 지원 내역 + 프로젝트·학습 기록 5건 | `AiAnalysis` (텍스트, 누적) |
+| 공고 적합도 (`/job-postings/:id/fit-analyses`) | 공고 본문 + 프로필·프로젝트·학습 기록 5건 | `JobFitAnalysis` (점수·목록, PENDING → COMPLETED/FAILED) |
+
+- 적합도 분석은 지시문을 `system`, 공고·지원자 정보를 `user` 메시지의 구분 태그 안에 넣고 JSON 모드 응답을 Zod 로 검증한 뒤 저장한다
+- 요청 안에서 끝낸다(최대 약 50초, Nginx 60초 이내). 별도 작업 큐가 없으므로 서버가 중간에 내려가 `PENDING` 으로 남은 기록은 2분 뒤 조회·요청 시 `FAILED` 로 정리
+- AI 요청 제한은 IP 기준 1시간 20회 (자기소개서·면접 질문·적합도 공유)
 
 ## 인프라
 
@@ -35,11 +47,12 @@ Browser ──HTTPS──▶ Nginx (frontend 컨테이너, 443)
 ## CI/CD
 
 ```
-PR → main      : ci.yml     — backend(audit·tsc·test) / frontend(audit·lint·test·build)
-push → main    : deploy.yml — audit·test → Docker 이미지 빌드·푸시 → (SSH) EC2 compose pull·up
+PR → dev·main, push → dev : ci.yml     — backend(audit·tsc·test·커버리지) / frontend(audit·lint·test·커버리지·build)
+push → main               : deploy.yml — audit·test → Docker 이미지 빌드·푸시 → (SSH) EC2 compose pull·up
 ```
 
-- 작업 브랜치 → `dev` → `main`. `main` 머지는 자동 배포
+- 작업 브랜치 → `dev` → `main`. `main` 머지는 자동 배포 (2026-11-28 부터 AWS 비용 문제로 운영 배포 보류, `dev` 까지만 머지)
+- 커버리지 기준: backend `services/`, frontend `api/`·`hooks/` 80%
 - 현재 SSH 배포 단계는 EC2 보안그룹을 관리자 IP로 제한한 뒤 동작하지 않아 수동 배포 중 (OIDC + SSM 전환 예정)
 
 ## 로컬 개발

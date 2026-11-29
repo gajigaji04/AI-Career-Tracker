@@ -70,6 +70,7 @@ function renderCalendar(path = "/app/calendar") {
           />
           <Route path="/app/applications" element={<p>지원 현황 화면</p>} />
           <Route path="/app/studies" element={<p>학습 기록 화면</p>} />
+          <Route path="/app/job-postings/:id" element={<p>채용 공고 상세 화면</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -184,6 +185,30 @@ describe("CalendarPage", () => {
 
     await user.click(within(item).getByRole("link", { name: /카카오 면접/ }));
     expect(screen.getByText("지원 현황 화면")).toBeInTheDocument();
+  });
+
+  it("일간: 채용 공고 마감은 '공고 마감' 으로 보이고 공고 상세로 이동한다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(calendarApi.getCalendarEvents).mockResolvedValue({
+      success: true,
+      data: [
+        {
+          type: "JOB_POSTING_DEADLINE",
+          date: "2026-11-25T00:00:00.000Z",
+          jobPostingId: "p1",
+          companyName: "토스",
+          position: "웹 프론트엔드",
+        },
+      ],
+    });
+    renderCalendar("/app/calendar?view=day&date=2026-11-25");
+
+    const item = within(await screen.findByRole("list", { name: "일정 목록" })).getByRole("listitem");
+    expect(within(item).getByText("공고 마감")).toBeInTheDocument();
+    expect(within(item).getByText("웹 프론트엔드")).toBeInTheDocument();
+
+    await user.click(within(item).getByRole("link", { name: "토스 공고 마감 — 채용 공고에서 보기" }));
+    expect(screen.getByText("채용 공고 상세 화면")).toBeInTheDocument();
   });
 
   it("일간: 일정이 없으면 빈 상태를 보여 준다", async () => {

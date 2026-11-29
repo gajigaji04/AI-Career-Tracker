@@ -66,8 +66,27 @@
 | --- | --- | --- |
 | `STUDY` | 학습 기록의 studyDate | studyId, title, category, studyTime(분) |
 | `APPLIED` · `DEADLINE` · `INTERVIEW` | 지원 내역의 appliedAt · deadlineAt · interviewAt | applicationId, companyName, position, status |
+| `JOB_POSTING_DEADLINE` | 채용 공고의 deadlineAt (지원 내역이 연결되지 않은 공고만) | jobPostingId, companyName, position |
 
 지원 내역 하나에서 지원일·마감일·면접일이 각각 기간 안에 있으면 일정이 여러 개 나옵니다.
+공고로 지원 내역을 만들면 마감일이 지원 내역에 복사되므로, 그 공고의 마감은 `JOB_POSTING_DEADLINE` 대신 지원 내역의 `DEADLINE` 으로만 나옵니다 (중복 표시 방지).
+
+## Job Posting
+
+| Method | URL | 설명 | 요청 제한 |
+| --- | --- | --- | --- |
+| GET | /job-postings?q=&sort= | 목록 (본문 제외, `applicationId`·`latestAnalysis` 포함). `q`: 회사명·직무명·본문 부분 일치(대소문자 무시, 100자 이하) · `sort`: `recent`(기본, 최신 등록순) / `deadline`(마감 전 빠른 순 → 마감일 없음 → 마감 지남) | |
+| GET | /job-postings/:id | 상세 (본문 포함, `applicationId`) | |
+| POST | /job-postings | 등록 (필수: companyName·position 100자 이하, content 6,000자 이하 · 선택: url(http/https), deadlineAt) | |
+| PATCH | /job-postings/:id | 부분 수정 (허용 필드: companyName, position, url, content, deadlineAt · url·deadlineAt 을 `null` 로 보내면 지움) | |
+| DELETE | /job-postings/:id | 삭제 (적합도 분석 기록도 삭제, 연결된 지원 내역은 남고 연결만 해제) | |
+| POST | /job-postings/:id/applications | 공고로 지원 내역 생성 (회사명·직무명·마감일 복사, status APPLIED, 지원일 오늘, `jobPostingId` 연결). 이미 있으면 409 | |
+| POST | /job-postings/:id/fit-analyses | AI 적합도 분석 실행 → 201 `JobFitAnalysis`(COMPLETED). 진행 중이면 409, AI 실패·응답 형식 오류는 502(FAILED 기록 저장) | 1시간 20회 (AI API 와 공유) |
+| GET | /job-postings/:id/fit-analyses | 분석 기록 최신순 10건. 2분 넘게 PENDING 인 기록은 FAILED 로 바꾼 뒤 반환 | |
+
+`JobFitAnalysis` 응답: `status`(PENDING·COMPLETED·FAILED), `score`(0~100, 완료 시), `matched`·`missing`(각 최대 10개), `suggestions`(최대 5개), `errorMessage`(실패 시), `createdAt`, `completedAt`.
+
+분석 입력: 공고 본문 + 프로필(jobTitle·experienceLevel·yearsOfExperience·interestedStack) + 최근 프로젝트 5건 + 최근 학습 기록 5건. 지시문은 system 메시지, 공고·지원자 정보는 user 메시지의 구분 태그 안에 데이터로만 넣습니다.
 
 ## Resume
 
@@ -106,7 +125,7 @@
 | 400 | 검증 실패 (필드 누락·타입 오류, 수정 API 의 허용 외 필드, 이력서 형식 불일치, 인증번호 불일치·만료·횟수 초과) |
 | 401 | 인증 필요·토큰 만료, 로그인 실패 |
 | 404 | 리소스 없음 |
-| 409 | 이메일·휴대폰 번호 중복, 이력서 동시 업로드 충돌 |
+| 409 | 이메일·휴대폰 번호 중복, 이력서 동시 업로드 충돌, 공고로 만든 지원 내역 중복, 같은 공고의 적합도 분석 진행 중 |
 | 429 | 요청 횟수 제한 초과 |
 | 500 | 예상하지 못한 서버 오류 |
-| 502 | AI(Groq) 응답 실패·타임아웃(25초) |
+| 502 | AI(Groq) 응답 실패·타임아웃(25초), 적합도 분석 응답 형식 오류 |

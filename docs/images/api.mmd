@@ -1,35 +1,51 @@
+%% 연결 없는 subgraph 는 아래에서 위로 쌓이므로, 화면에서 Auth 가 맨 위에 오도록 역순으로 적는다
 graph LR
-    subgraph Auth["Auth /auth"]
-        A1["POST /register"]
-        A2["POST /login"]
-        A3["POST /refresh"]
-        A4["GET /me"]
+    subgraph Etc["기타"]
+        E1["GET /dashboard"]
+        E2["GET /health"]
+        E3["GET /api-docs"]
     end
 
-    subgraph Studies["Studies /studies"]
-        B1["GET /"]
-        B2["POST /"]
-        B3["GET /:id"]
-        B4["PATCH /:id"]
-        B5["DELETE /:id"]
+    subgraph AI["AI /ai"]
+        I1["POST /cover-letter"]
+        I2["POST /interview-questions"]
+        I3["GET /analyses/:applicationId"]
     end
 
-    subgraph Projects["Projects /projects"]
-        C1["GET /"]
-        C2["POST /"]
-        C3["GET /:id"]
-        C4["PATCH /:id"]
-        C5["DELETE /:id"]
+    subgraph Resumes["Resumes /resumes"]
+        R1["GET · POST(multipart) /"]
+        R2["DELETE /:id"]
+    end
+
+    subgraph Calendar["Calendar /calendar"]
+        K1["GET ?from=&to="]
+    end
+
+    subgraph JobPostings["Job Postings /job-postings"]
+        J1["GET ?q=&sort= · POST /"]
+        J2["GET · PATCH · DELETE /:id"]
+        J3["POST /:id/applications"]
+        J4["GET · POST /:id/fit-analyses (AI)"]
     end
 
     subgraph Applications["Applications /applications"]
-        D1["GET /"]
-        D2["POST /"]
-        D3["GET /:id"]
-        D4["PATCH /:id"]
-        D5["DELETE /:id"]
+        D1["GET · POST /"]
+        D2["GET · PATCH · DELETE /:id"]
     end
 
-    subgraph Dashboard["Dashboard /dashboard"]
-        E1["GET /"]
+    subgraph Projects["Projects /projects"]
+        C1["GET · POST /"]
+        C2["GET · PATCH · DELETE /:id"]
+    end
+
+    subgraph Studies["Studies /studies"]
+        B1["GET · POST /"]
+        B2["GET · PATCH · DELETE /:id"]
+    end
+
+    subgraph Auth["Auth /auth"]
+        A1["POST /register · /login · /refresh · /logout"]
+        A2["GET /me"]
+        A3["POST /forgot-password · /reset-password"]
+        A4["POST /find-email/request · /find-email/verify"]
     end

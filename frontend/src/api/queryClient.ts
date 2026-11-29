@@ -7,6 +7,12 @@ const MAX_QUERY_RETRIES = 2;
 export const getErrorStatus = (error: unknown) =>
   isAxiosError(error) ? error.response?.status : undefined;
 
+/** 오류 응답 본문의 message (error.middleware.ts). 없으면 fallback */
+export const getErrorMessage = (error: unknown, fallback: string) => {
+  const message: unknown = isAxiosError(error) ? error.response?.data?.message : undefined;
+  return typeof message === "string" && message ? message : fallback;
+};
+
 /**
  * 조회 재시도 기준.
  * - 4xx(인증·권한·없음·검증 오류, 요청 제한)는 다시 보내도 결과가 같으므로 재시도하지 않는다.

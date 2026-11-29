@@ -76,7 +76,47 @@
 | deadlineAt | DateTime? | 공고 마감일 (캘린더 표시용, 선택) |
 | interviewAt | DateTime? | 면접 일시 (캘린더 표시용, 선택) |
 | memo | String? | 메모 |
+| jobPostingId | String? (FK → JobPosting, **ON DELETE SET NULL**) | 공고에서 만든 지원 내역이면 원본 공고 |
 | createdAt / updatedAt | DateTime | 생성일 / 수정일 |
+
+---
+
+## JobPosting
+
+사용자가 직접 등록한 관심 채용 공고
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 공고 ID |
+| userId | String (FK → User, ON DELETE CASCADE) | 등록한 사용자 |
+| companyName | String | 회사명 (100자 이하, 요청 검증) |
+| position | String | 직무명 (100자 이하) |
+| url | String? | 공고 URL (http/https 만) |
+| content | String | 공고 본문 (6,000자 이하) |
+| deadlineAt | DateTime? | 마감일 (캘린더 표시용, 선택) |
+| createdAt / updatedAt | DateTime | 생성일 / 수정일 |
+
+인덱스: `(userId, createdAt)`, `(userId, deadlineAt)`
+
+---
+
+## JobFitAnalysis
+
+공고 대비 AI 적합도 분석 (요청마다 한 행, 최신 행을 결과로 표시)
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 분석 ID |
+| userId | String (FK → User, ON DELETE CASCADE) | 요청한 사용자 |
+| jobPostingId | String (FK → JobPosting, **ON DELETE CASCADE**) | 대상 공고 |
+| status | Enum | PENDING, COMPLETED, FAILED |
+| score | Int? | 적합도 0~100 (완료 시) |
+| matched / missing / suggestions | String[] | 일치 역량 / 부족 역량 / 보완 제안 |
+| errorMessage | String? | 실패 시 사용자에게 보여줄 메시지 (외부 API 원문 오류는 저장하지 않음) |
+| createdAt | DateTime | 요청 시각 (2분 넘게 PENDING 이면 실패로 정리) |
+| completedAt | DateTime? | 완료·실패 시각 |
+
+인덱스: `(jobPostingId, createdAt)`
 
 ---
 
@@ -118,8 +158,11 @@ User (1)
 ├── Project (N)
 ├── Application (N)
 │   └── AiAnalysis (N)   ← Application 삭제 시 함께 삭제 (CASCADE)
+├── JobPosting (N)
+│   ├── Application (0..N) ← JobPosting 삭제 시 연결만 해제 (SET NULL), 서비스에서 공고당 1건으로 제한
+│   └── JobFitAnalysis (N) ← JobPosting 삭제 시 함께 삭제 (CASCADE)
 ├── Resume (N)           ← (userId, version) unique
 └── AiAnalysis (N)
 ```
 
-- `User` 를 참조하는 FK 들은 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴 기능을 만들 때 삭제 순서·S3 정리와 함께 정해야 합니다.
+- 기존 모델의 `User` FK 들은 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴 기능을 만들 때 삭제 순서·S3 정리와 함께 정해야 합니다. (`JobPosting`·`JobFitAnalysis` 는 `User` 삭제 시 CASCADE)

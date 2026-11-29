@@ -12,18 +12,35 @@ const client = new Groq({
 });
 
 const MODEL = "llama-3.3-70b-versatile";
-const AI_UNAVAILABLE_MESSAGE = "AI 응답 생성에 실패했습니다. 잠시 후 다시 시도해주세요.";
+export const AI_UNAVAILABLE_MESSAGE = "AI 응답 생성에 실패했습니다. 잠시 후 다시 시도해주세요.";
+
+export interface ChatMessage {
+  role: "system" | "user";
+  content: string;
+}
+
+interface CompletionOptions {
+  /** true 면 JSON 객체만 응답하도록 요청한다 (프롬프트에 "JSON" 이 들어 있어야 함) */
+  json?: boolean;
+}
 
 // Groq 호출만 감싸서 외부 API 실패(타임아웃·rate limit·5xx·네트워크)를 502 로 변환.
 // DB 에러 등 다른 실패는 감싸지 않으므로 그대로 전달된다.
-const requestCompletion = async (prompt: string, maxTokens: number) => {
+// 문자열을 넘기면 user 메시지 하나로 보낸다 (지시문과 외부 입력을 나눌 때는 메시지 배열 사용).
+export const requestCompletion = async (
+  input: string | ChatMessage[],
+  maxTokens: number,
+  options: CompletionOptions = {},
+) => {
   let content: string | null | undefined;
+  const messages: ChatMessage[] = typeof input === "string" ? [{ role: "user", content: input }] : input;
 
   try {
     const completion = await client.chat.completions.create({
       model: MODEL,
       max_tokens: maxTokens,
-      messages: [{ role: "user", content: prompt }],
+      messages,
+      ...(options.json ? { response_format: { type: "json_object" as const } } : {}),
     });
     content = completion.choices[0]?.message?.content;
   } catch (err) {

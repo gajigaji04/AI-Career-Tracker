@@ -24,6 +24,21 @@ vi.mock("../prisma/prisma", () => ({
       create: vi.fn(),
       update: vi.fn(),
     },
+    jobPosting: {
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+    },
+    jobFitAnalysis: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+    },
+    $queryRaw: vi.fn(),
+    // 트랜잭션 클라이언트로 같은 mock 객체를 넘긴다
+    $transaction: vi.fn(),
   },
 }));
 
@@ -56,6 +71,7 @@ let app: ReturnType<typeof express>;
 const mockUser = vi.mocked(prisma.user);
 const mockStudy = vi.mocked(prisma.study);
 const mockApplication = vi.mocked(prisma.application);
+const mockJobPosting = vi.mocked(prisma.jobPosting);
 
 const fakeUser = {
   id: "user-id-123",
@@ -493,6 +509,7 @@ describe("GET /calendar — 인증 + 쿼리 검증 + 일정 조회", () => {
         interviewAt: new Date("2026-11-21T05:00:00.000Z"),
       },
     ] as never);
+    mockJobPosting.findMany.mockResolvedValue([] as never);
 
     const res = await request(app).get("/calendar").set("Cookie", authCookie()).query(NOVEMBER);
 
@@ -581,5 +598,132 @@ describe("정의되지 않은 라우트 / 에러 핸들러", () => {
   it("존재하지 않는 라우트는 404를 반환한다", async () => {
     const res = await request(app).get("/no-such-route");
     expect(res.status).toBe(404);
+  });
+});
+
+describe("/job-postings — 인증·검증·소유권이 라우트 체인에서 동작하는지", () => {
+  const validToken = () =>
+    jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" });
+  const auth = () => ["accessToken=" + validToken()];
+  const validBody = { companyName: "카카오", position: "프론트엔드 개발자", content: "React 경험 2년" };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: typeof prisma) => unknown) =>
+      fn(prisma)) as never);
+  });
+
+  it("인증 쿠키가 없으면 목록·등록·분석 모두 401", async () => {
+    const [list, create, analyze] = await Promise.all([
+      request(app).get("/job-postings"),
+      request(app).post("/job-postings").send(validBody),
+      request(app).post("/job-postings/posting-1/fit-analyses"),
+    ]);
+
+    expect([list.status, create.status, analyze.status]).toEqual([401, 401, 401]);
+    expect(mockJobPosting.create).not.toHaveBeenCalled();
+  });
+
+  it("http(s) 가 아닌 URL 이면 400 이고 저장하지 않는다", async () => {
+    const res = await request(app)
+      .post("/job-postings")
+      .set("Cookie", auth())
+      .send({ ...validBody, url: "javascript:alert(1)" });
+
+    expect(res.status).toBe(400);
+    expect(mockJobPosting.create).not.toHaveBeenCalled();
+  });
+
+  it("본문이 6000자를 넘으면 400", async () => {
+    const res = await request(app)
+      .post("/job-postings")
+      .set("Cookie", auth())
+      .send({ ...validBody, content: "가".repeat(6001) });
+
+    expect(res.status).toBe(400);
+    expect(mockJobPosting.create).not.toHaveBeenCalled();
+  });
+
+  it("유효한 요청이면 201 이고, body 의 userId 대신 토큰의 사용자로 저장한다", async () => {
+    mockJobPosting.create.mockResolvedValue({ id: "posting-1" } as never);
+
+    const res = await request(app)
+      .post("/job-postings")
+      .set("Cookie", auth())
+      .send({ ...validBody, userId: "other-user" });
+
+    expect(res.status).toBe(201);
+    expect(mockJobPosting.create.mock.calls[0]?.[0].data.userId).toBe(fakeUser.id);
+  });
+
+  it("목록: 허용 외 정렬값이면 400, 검색어·정렬은 서비스 조회 조건으로 전달된다", async () => {
+    const bad = await request(app).get("/job-postings?sort=name").set("Cookie", auth());
+    expect(bad.status).toBe(400);
+
+    mockJobPosting.findMany.mockResolvedValue([] as never);
+    const ok = await request(app).get("/job-postings?q=react&sort=deadline").set("Cookie", auth());
+
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ success: true, data: [] });
+    expect(mockJobPosting.findMany.mock.calls[0]?.[0]?.where).toMatchObject({
+      userId: fakeUser.id,
+      OR: expect.arrayContaining([{ companyName: { contains: "react", mode: "insensitive" } }]),
+    });
+  });
+
+  it("수정: 스키마에 없는 필드가 있으면 400 이고 조회·수정하지 않는다", async () => {
+    const res = await request(app)
+      .patch("/job-postings/posting-1")
+      .set("Cookie", auth())
+      .send({ companyName: "네이버", userId: "other-user" });
+
+    expect(res.status).toBe(400);
+    expect(mockJobPosting.findFirst).not.toHaveBeenCalled();
+    expect(mockJobPosting.update).not.toHaveBeenCalled();
+  });
+
+  it("남의 공고 상세·삭제·분석 기록 조회는 404", async () => {
+    mockJobPosting.findFirst.mockResolvedValue(null);
+
+    const [detail, remove, analyses] = await Promise.all([
+      request(app).get("/job-postings/posting-1").set("Cookie", auth()),
+      request(app).delete("/job-postings/posting-1").set("Cookie", auth()),
+      request(app).get("/job-postings/posting-1/fit-analyses").set("Cookie", auth()),
+    ]);
+
+    expect([detail.status, remove.status, analyses.status]).toEqual([404, 404, 404]);
+    expect(mockJobPosting.delete).not.toHaveBeenCalled();
+  });
+
+  it("공고로 지원 내역 생성: 이미 연결된 지원 내역이 있으면 409", async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: "posting-1" }] as never);
+    mockApplication.findFirst.mockResolvedValue({ id: "app-1" } as never);
+
+    const res = await request(app).post("/job-postings/posting-1/applications").set("Cookie", auth());
+
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+    expect(mockApplication.create).not.toHaveBeenCalled();
+  });
+
+  it("공고로 지원 내역 생성: 성공하면 201 과 공고가 연결된 지원 내역", async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: "posting-1" }] as never);
+    mockApplication.findFirst.mockResolvedValue(null);
+    mockJobPosting.findUniqueOrThrow.mockResolvedValue({
+      id: "posting-1",
+      companyName: "카카오",
+      position: "프론트엔드 개발자",
+      deadlineAt: null,
+    } as never);
+    mockApplication.create.mockResolvedValue({ id: "app-1", jobPostingId: "posting-1" } as never);
+
+    const res = await request(app).post("/job-postings/posting-1/applications").set("Cookie", auth());
+
+    expect(res.status).toBe(201);
+    expect(res.body.data).toEqual({ id: "app-1", jobPostingId: "posting-1" });
+    expect(mockApplication.create.mock.calls[0]?.[0].data).toMatchObject({
+      jobPostingId: "posting-1",
+      userId: fakeUser.id,
+    });
   });
 });

@@ -51,6 +51,8 @@ model User {
   applications Application[]
   resumes      Resume[]
   aiAnalyses   AiAnalysis[]
+  jobPostings    JobPosting[]
+  jobFitAnalyses JobFitAnalysis[]
 }
 
 model Study {
@@ -129,6 +131,12 @@ model Application {
   userId      String
   user        User         @relation(fields: [userId], references: [id])
   aiAnalyses  AiAnalysis[]
+
+  // 공고에서 만든 지원 내역이면 원본 공고와 연결 (공고 삭제 시 연결만 끊고 지원 내역은 남긴다)
+  jobPostingId String?
+  jobPosting   JobPosting? @relation(fields: [jobPostingId], references: [id], onDelete: SetNull)
+
+  @@index([jobPostingId])
 }
 
 enum ApplicationStatus {
@@ -154,4 +162,58 @@ model Resume {
 
   // 동시 업로드 시 같은 버전이 중복 생성되지 않도록 DB 레벨에서 보장
   @@unique([userId, version])
+}
+
+// 사용자가 직접 등록한 관심 채용 공고
+model JobPosting {
+  id          String    @id @default(uuid())
+
+  companyName String
+  position    String
+  url         String?
+  // 공고 본문 (길이 제한은 요청 검증에서 처리)
+  content     String
+  deadlineAt  DateTime?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  applications Application[]
+  fitAnalyses  JobFitAnalysis[]
+
+  @@index([userId, createdAt])
+  @@index([userId, deadlineAt])
+}
+
+enum JobFitStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+// 공고 대비 AI 적합도 분석 결과. 요청마다 한 행씩 쌓이고 최신 행을 결과로 보여준다.
+model JobFitAnalysis {
+  id           String       @id @default(uuid())
+
+  status       JobFitStatus @default(PENDING)
+  // 0~100, 완료 시에만 값이 있다
+  score        Int?
+  matched      String[]     @default([])
+  missing      String[]     @default([])
+  suggestions  String[]     @default([])
+  // 실패 시 사용자에게 보여줄 메시지 (외부 API 원문 오류는 저장하지 않는다)
+  errorMessage String?
+
+  createdAt    DateTime     @default(now())
+  completedAt  DateTime?
+
+  jobPostingId String
+  jobPosting   JobPosting   @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([jobPostingId, createdAt])
 }

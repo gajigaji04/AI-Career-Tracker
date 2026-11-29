@@ -9,6 +9,7 @@ import * as dashboardApi from "../api/dashboard";
 import * as projectApi from "../api/project";
 import * as resumeApi from "../api/resume";
 import * as studyApi from "../api/study";
+import * as jobPostingApi from "../api/jobPosting";
 
 // 각 API 함수가 올바른 메서드·경로·본문으로 요청하고, 응답 본문(response.data)을 그대로 돌려주는지 확인한다
 let requests: InternalAxiosRequestConfig[] = [];
@@ -115,6 +116,30 @@ const CASES: Case[] = [
   ],
   ["updateStudy", () => studyApi.updateStudy("s1", { studyTime: 45 }), "PATCH", "/studies/s1", { studyTime: 45 }],
   ["deleteStudy", () => studyApi.deleteStudy("s1"), "DELETE", "/studies/s1"],
+  ["getJobPosting", () => jobPostingApi.getJobPosting("p1"), "GET", "/job-postings/p1"],
+  [
+    "createJobPosting",
+    () => jobPostingApi.createJobPosting({ companyName: "회사", position: "FE", content: "본문", deadlineAt: "2026-12-15" }),
+    "POST",
+    "/job-postings",
+    { companyName: "회사", position: "FE", content: "본문", deadlineAt: "2026-12-15" },
+  ],
+  [
+    "updateJobPosting (URL·마감일 지우기)",
+    () => jobPostingApi.updateJobPosting("p1", { url: null, deadlineAt: null }),
+    "PATCH",
+    "/job-postings/p1",
+    { url: null, deadlineAt: null },
+  ],
+  ["deleteJobPosting", () => jobPostingApi.deleteJobPosting("p1"), "DELETE", "/job-postings/p1"],
+  [
+    "createApplicationFromJobPosting",
+    () => jobPostingApi.createApplicationFromJobPosting("p1"),
+    "POST",
+    "/job-postings/p1/applications",
+  ],
+  ["analyzeJobFit", () => jobPostingApi.analyzeJobFit("p1"), "POST", "/job-postings/p1/fit-analyses"],
+  ["getFitAnalyses", () => jobPostingApi.getFitAnalyses("p1"), "GET", "/job-postings/p1/fit-analyses"],
 ];
 
 describe("API 모듈", () => {
@@ -149,6 +174,15 @@ describe("API 모듈", () => {
     expect(config.url).toBe("/calendar");
     expect(config.params).toEqual({ from: "2026-10-31T15:00:00.000Z", to: "2026-11-30T15:00:00.000Z" });
     expect(result).toEqual(BODY);
+  });
+
+  it("getJobPostings 는 검색어·정렬을 쿼리로 보내고, 빈 검색어는 보내지 않는다", async () => {
+    await jobPostingApi.getJobPostings({ q: "react", sort: "deadline" });
+    expect(requests.at(-1)!.url).toBe("/job-postings");
+    expect(requests.at(-1)!.params).toEqual({ q: "react", sort: "deadline" });
+
+    await jobPostingApi.getJobPostings({ q: "", sort: "recent" });
+    expect(requests.at(-1)!.params).toEqual({ sort: "recent" });
   });
 
   it("uploadResume 은 파일을 multipart 의 file 필드로 보낸다", async () => {
