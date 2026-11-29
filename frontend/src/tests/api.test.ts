@@ -4,6 +4,7 @@ import { api } from "../api/axios";
 import * as authApi from "../api/auth";
 import * as aiApi from "../api/ai";
 import * as applicationApi from "../api/application";
+import * as calendarApi from "../api/calendar";
 import * as dashboardApi from "../api/dashboard";
 import * as projectApi from "../api/project";
 import * as resumeApi from "../api/resume";
@@ -82,6 +83,13 @@ const CASES: Case[] = [
     "/applications/a1",
     { status: "INTERVIEW" },
   ],
+  [
+    "updateApplication (날짜 지우기)",
+    () => applicationApi.updateApplication("a1", { deadlineAt: null, interviewAt: "2026-12-03T14:00:00+09:00" }),
+    "PATCH",
+    "/applications/a1",
+    { deadlineAt: null, interviewAt: "2026-12-03T14:00:00+09:00" },
+  ],
   ["deleteApplication", () => applicationApi.deleteApplication("a1"), "DELETE", "/applications/a1"],
   ["getDashboard", () => dashboardApi.getDashboard(), "GET", "/dashboard"],
   ["getProjects", () => projectApi.getProjects(), "GET", "/projects"],
@@ -131,6 +139,16 @@ describe("API 모듈", () => {
   it("logout 은 POST /auth/logout 을 보내고 값을 돌려주지 않는다", async () => {
     await expect(authApi.logout()).resolves.toBeUndefined();
     expect(lastRequest()).toMatchObject({ method: "POST", url: "/auth/logout" });
+  });
+
+  it("getCalendarEvents 는 GET /calendar 에 기간을 쿼리로 보낸다", async () => {
+    const result = await calendarApi.getCalendarEvents("2026-10-31T15:00:00.000Z", "2026-11-30T15:00:00.000Z");
+
+    const config = requests.at(-1)!;
+    expect(config.method).toBe("get");
+    expect(config.url).toBe("/calendar");
+    expect(config.params).toEqual({ from: "2026-10-31T15:00:00.000Z", to: "2026-11-30T15:00:00.000Z" });
+    expect(result).toEqual(BODY);
   });
 
   it("uploadResume 은 파일을 multipart 의 file 필드로 보낸다", async () => {

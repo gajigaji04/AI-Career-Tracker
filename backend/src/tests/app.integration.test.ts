@@ -18,6 +18,12 @@ vi.mock("../prisma/prisma", () => ({
       create: vi.fn(),
       update: vi.fn(),
     },
+    application: {
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
   },
 }));
 
@@ -49,6 +55,7 @@ let app: ReturnType<typeof express>;
 
 const mockUser = vi.mocked(prisma.user);
 const mockStudy = vi.mocked(prisma.study);
+const mockApplication = vi.mocked(prisma.application);
 
 const fakeUser = {
   id: "user-id-123",
@@ -431,6 +438,142 @@ describe("POST /ai/cover-letter — AI 라우트도 다른 라우트와 동일�
 
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
+  });
+});
+
+describe("GET /calendar — 인증 + 쿼리 검증 + 일정 조회", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const authCookie = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const NOVEMBER = { from: "2026-10-31T15:00:00.000Z", to: "2026-11-30T15:00:00.000Z" };
+
+  it("인증 쿠키가 없으면 401이고 DB 조회까지 가지 않는다", async () => {
+    const res = await request(app).get("/calendar").query(NOVEMBER);
+
+    expect(res.status).toBe(401);
+    expect(mockStudy.findMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["기간 누락", {}],
+    ["날짜 형식 오류", { from: "abc", to: "2026-11-30" }],
+    ["to 가 from 보다 앞섬", { from: "2026-11-30", to: "2026-11-01" }],
+    ["400일 초과", { from: "2025-01-01", to: "2026-03-01" }],
+  ])("%s 이면 400이고 DB 조회까지 가지 않는다", async (_name, query) => {
+    const res = await request(app).get("/calendar").set("Cookie", authCookie()).query(query);
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(mockStudy.findMany).not.toHaveBeenCalled();
+    expect(mockApplication.findMany).not.toHaveBeenCalled();
+  });
+
+  it("인증 + 올바른 기간이면 로그인한 사용자의 일정을 날짜순으로 반환한다", async () => {
+    mockStudy.findMany.mockResolvedValue([
+      {
+        id: "study-1",
+        title: "React Query 정리",
+        category: "Frontend",
+        studyTime: 90,
+        studyDate: new Date("2026-11-10T00:00:00.000Z"),
+      },
+    ] as never);
+    mockApplication.findMany.mockResolvedValue([
+      {
+        id: "app-1",
+        companyName: "카카오",
+        position: "프론트엔드 개발자",
+        status: "INTERVIEW",
+        appliedAt: new Date("2026-11-03T00:00:00.000Z"),
+        deadlineAt: null,
+        interviewAt: new Date("2026-11-21T05:00:00.000Z"),
+      },
+    ] as never);
+
+    const res = await request(app).get("/calendar").set("Cookie", authCookie()).query(NOVEMBER);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((e: { type: string; date: string }) => [e.type, e.date])).toEqual([
+      ["APPLIED", "2026-11-03T00:00:00.000Z"],
+      ["STUDY", "2026-11-10T00:00:00.000Z"],
+      ["INTERVIEW", "2026-11-21T05:00:00.000Z"],
+    ]);
+    expect(mockStudy.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ userId: fakeUser.id }) }),
+    );
+  });
+});
+
+describe("날짜 입력 검증 — 지원 내역 마감일·면접일, 학습 날짜", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const authCookie = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const fakeApplication = {
+    id: "app-1",
+    userId: fakeUser.id,
+    companyName: "카카오",
+    position: "프론트엔드 개발자",
+    status: "APPLIED",
+    appliedAt: new Date("2026-11-03T00:00:00.000Z"),
+    deadlineAt: new Date("2026-11-07T00:00:00.000Z"),
+    interviewAt: null,
+    memo: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  it("지원 내역 생성 시 마감일이 날짜가 아니면 400이고 저장하지 않는다", async () => {
+    const res = await request(app)
+      .post("/applications")
+      .set("Cookie", authCookie())
+      .send({ companyName: "카카오", position: "FE", status: "APPLIED", deadlineAt: "다음주" });
+
+    expect(res.status).toBe(400);
+    expect(mockApplication.create).not.toHaveBeenCalled();
+  });
+
+  it("지원 내역 수정 시 마감일을 null 로 보내면 지운다", async () => {
+    mockApplication.findFirst.mockResolvedValue(fakeApplication as never);
+    mockApplication.update.mockResolvedValue({ ...fakeApplication, deadlineAt: null } as never);
+
+    const res = await request(app)
+      .patch("/applications/app-1")
+      .set("Cookie", authCookie())
+      .send({ deadlineAt: null, interviewAt: "2026-11-21T14:00:00+09:00" });
+
+    expect(res.status).toBe(200);
+    expect(mockApplication.update).toHaveBeenCalledWith({
+      where: { id: "app-1" },
+      data: { deadlineAt: null, interviewAt: new Date("2026-11-21T05:00:00.000Z") },
+    });
+  });
+
+  it("지원 내역 수정으로 지원일(appliedAt)은 바꿀 수 없다 (스키마에 없는 필드 → 400)", async () => {
+    const res = await request(app)
+      .patch("/applications/app-1")
+      .set("Cookie", authCookie())
+      .send({ appliedAt: "2026-01-01" });
+
+    expect(res.status).toBe(400);
+    expect(mockApplication.update).not.toHaveBeenCalled();
+  });
+
+  it("학습 기록 생성 시 날짜가 날짜가 아니면 500 이 아니라 400 이다", async () => {
+    const res = await request(app)
+      .post("/studies")
+      .set("Cookie", authCookie())
+      .send({ title: "제목", content: "내용", category: "FE", studyTime: 30, studyDate: "not-a-date" });
+
+    expect(res.status).toBe(400);
+    expect(mockStudy.create).not.toHaveBeenCalled();
   });
 });
 

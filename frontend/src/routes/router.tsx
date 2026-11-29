@@ -18,6 +18,7 @@ const ProjectsPage = lazy(() => import("../pages/ProjectsPage"));
 const ApplicationsPage = lazy(() => import("../pages/ApplicationsPage"));
 const AIPage = lazy(() => import("../pages/AIPage"));
 const ResumePage = lazy(() => import("../pages/ResumePage"));
+const CalendarPage = lazy(() => import("../pages/CalendarPage"));
 
 const PageFallback = () => (
   <div
@@ -72,6 +73,7 @@ export const router = createBrowserRouter([
         element: <RootLayout />,
         children: [
           { path: "dashboard", element: withSuspense(<DashboardPage />) },
+          { path: "calendar", element: withSuspense(<CalendarPage />) },
           { path: "studies", element: withSuspense(<StudiesPage />) },
           { path: "projects", element: withSuspense(<ProjectsPage />) },
           { path: "applications", element: withSuspense(<ApplicationsPage />) },

@@ -3,6 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import Input from "../common/Input";
 import Button from "../common/Button";
+import { isDateKey, toDateKey, todayKey } from "../../utils/date";
 import styles from "./StudyForm.module.css";
 
 const studySchema = z.object({
@@ -13,20 +14,27 @@ const studySchema = z.object({
     .string()
     .min(1, "학습 시간을 입력해주세요.")
     .refine((v) => Number(v) > 0, "학습 시간은 0보다 커야 합니다."),
+  studyDate: z.string().refine(isDateKey, "학습한 날짜를 선택해주세요."),
 });
 
 type StudyFormValues = z.infer<typeof studySchema>;
-type StudyFormData = {
+
+export type StudyFormData = {
   title: string;
   content: string;
   category: string;
   studyTime: number;
+  /** "YYYY-MM-DD" (한국 날짜) */
+  studyDate: string;
 };
+
+/** 수정할 학습 기록 (서버 값 그대로: studyDate 는 ISO) */
+type StudyInitialData = Omit<StudyFormData, "studyDate"> & { studyDate: string };
 
 type StudyFormProps = {
   onSubmit: (data: StudyFormData) => void;
   onCancel?: () => void;
-  initialData?: StudyFormData;
+  initialData?: StudyInitialData;
 };
 
 export default function StudyForm({ onSubmit, onCancel, initialData }: StudyFormProps) {
@@ -37,8 +45,14 @@ export default function StudyForm({ onSubmit, onCancel, initialData }: StudyForm
   } = useForm<StudyFormValues>({
     resolver: zodResolver(studySchema),
     defaultValues: initialData
-      ? { ...initialData, studyTime: String(initialData.studyTime) }
-      : { title: "", content: "", category: "", studyTime: "60" },
+      ? {
+          title: initialData.title,
+          content: initialData.content,
+          category: initialData.category,
+          studyTime: String(initialData.studyTime),
+          studyDate: toDateKey(initialData.studyDate),
+        }
+      : { title: "", content: "", category: "", studyTime: "60", studyDate: todayKey() },
   });
 
   const submit = (values: StudyFormValues) => {
@@ -74,6 +88,13 @@ export default function StudyForm({ onSubmit, onCancel, initialData }: StudyForm
           {...register("studyTime")}
         />
       </div>
+      <Input
+        label="학습한 날짜"
+        type="date"
+        max={todayKey()}
+        error={errors.studyDate?.message}
+        {...register("studyDate")}
+      />
       <div className={styles.actions}>
         {onCancel && (
           <Button type="button" variant="secondary" onClick={onCancel}>

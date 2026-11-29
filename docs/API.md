@@ -48,9 +48,26 @@
 | --- | --- | --- |
 | GET | /applications | 목록 |
 | GET | /applications/:id | 단건 조회 |
-| POST | /applications | 생성 (status: APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED) |
-| PATCH | /applications/:id | 부분 수정 (허용 필드: companyName, position, status, memo) |
+| POST | /applications | 생성 (status: APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED · 선택: appliedAt, deadlineAt, interviewAt, memo) |
+| PATCH | /applications/:id | 부분 수정 (허용 필드: companyName, position, status, deadlineAt, interviewAt, memo · 날짜를 `null` 로 보내면 지움 · appliedAt 은 수정 불가) |
 | DELETE | /applications/:id | 삭제 (연결된 AI 분석도 함께 삭제) |
+
+날짜 필드(appliedAt·deadlineAt·interviewAt, 학습 기록 studyDate)는 `"2026-11-30"` 또는 시간대를 포함한 ISO 8601(`"2026-12-03T14:00:00+09:00"`)을 받습니다. 해석할 수 없는 값은 400 입니다.
+
+## Calendar
+
+| Method | URL | 설명 |
+| --- | --- | --- |
+| GET | /calendar?from=&to= | 기간 [from, to) 안의 일정을 날짜순으로 반환. 최대 400일, from < to 가 아니면 400 |
+
+응답 항목 (`type` 별):
+
+| type | 날짜 | 포함 필드 |
+| --- | --- | --- |
+| `STUDY` | 학습 기록의 studyDate | studyId, title, category, studyTime(분) |
+| `APPLIED` · `DEADLINE` · `INTERVIEW` | 지원 내역의 appliedAt · deadlineAt · interviewAt | applicationId, companyName, position, status |
+
+지원 내역 하나에서 지원일·마감일·면접일이 각각 기간 안에 있으면 일정이 여러 개 나옵니다.
 
 ## Resume
 

@@ -79,7 +79,7 @@ export default function StudiesPage() {
         <StudyForm
           onSubmit={(formData) => {
             createStudy.mutate(
-              { ...formData, studyDate: new Date().toISOString() },
+              formData,
               { onSuccess: () => setIsAddOpen(false) },
             );
           }}

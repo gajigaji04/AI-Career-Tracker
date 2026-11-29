@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getApplications, createApplication, updateApplication, deleteApplication } from "../api/application";
+import { CALENDAR_QUERY_KEY } from "./useCalendar";
 import { useToast } from "../components/common/Toast";
 
 export const useApplication = () => {
@@ -17,6 +18,7 @@ export const useCreateApplication = () => {
     mutationFn: createApplication,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["applications"] });
+      queryClient.invalidateQueries({ queryKey: CALENDAR_QUERY_KEY });
       showToast("지원 내역을 추가했습니다.");
     },
     onError: () => {
@@ -34,6 +36,7 @@ export const useUpdateApplication = () => {
       updateApplication(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["applications"] });
+      queryClient.invalidateQueries({ queryKey: CALENDAR_QUERY_KEY });
       showToast("지원 내역을 수정했습니다.");
     },
     onError: () => {
@@ -50,6 +53,7 @@ export const useDeleteApplication = () => {
     mutationFn: deleteApplication,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["applications"] });
+      queryClient.invalidateQueries({ queryKey: CALENDAR_QUERY_KEY });
       showToast("지원 내역을 삭제했습니다.");
     },
     onError: () => {

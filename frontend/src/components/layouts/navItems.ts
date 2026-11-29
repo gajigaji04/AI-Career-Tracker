@@ -15,7 +15,10 @@ export type NavGroup = {
 export const NAV_GROUPS: NavGroup[] = [
   {
     label: "개요",
-    items: [{ to: "/app/dashboard", label: "대시보드", icon: "dashboard" }],
+    items: [
+      { to: "/app/dashboard", label: "대시보드", icon: "dashboard" },
+      { to: "/app/calendar", label: "캘린더", icon: "calendar" },
+    ],
   },
   {
     label: "지원 관리",

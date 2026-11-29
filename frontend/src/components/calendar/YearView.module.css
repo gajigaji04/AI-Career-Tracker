@@ -1,0 +1,115 @@
+.months {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.month {
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.monthTitle {
+  margin-bottom: var(--space-2);
+  padding: var(--space-0-5) var(--space-1-5);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-strong);
+  cursor: pointer;
+}
+
+.monthTitle:hover {
+  background: var(--color-surface-muted);
+}
+
+.weekdays,
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.weekdays {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-subtle);
+  text-align: center;
+}
+
+.day,
+.blank {
+  aspect-ratio: 1;
+  border-radius: var(--radius-xs);
+}
+
+.day {
+  padding: 0;
+  border: none;
+  cursor: pointer;
+  transition: transform var(--duration-fast) ease;
+}
+
+.day:hover {
+  transform: scale(1.15);
+}
+
+.today {
+  box-shadow: 0 0 0 2px var(--color-text-strong);
+}
+
+/* 활동량 색 농도: 기록 없음 → 많음 */
+.level0 {
+  background: var(--color-surface-muted);
+}
+
+.level1 {
+  background: var(--blue-100);
+}
+
+.level2 {
+  background: var(--blue-200);
+}
+
+.level3 {
+  background: var(--blue-500);
+}
+
+.level4 {
+  background: var(--blue-700);
+}
+
+.legend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.legendSwatch {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-xs);
+}
+
+@media (max-width: 1024px) {
+  .months {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .months {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .month {
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+}

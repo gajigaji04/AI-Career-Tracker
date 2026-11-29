@@ -1,0 +1,149 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("../prisma/prisma", () => ({
+  prisma: {
+    study: { findMany: vi.fn() },
+    application: { findMany: vi.fn() },
+  },
+}));
+
+import { prisma } from "../prisma/prisma";
+import { getCalendarEvents } from "../services/calendar.service";
+import { calendarQuerySchema } from "../validations/calendar.validation";
+
+const mockStudy = vi.mocked(prisma.study);
+const mockApplication = vi.mocked(prisma.application);
+
+const USER_ID = "user-1";
+// 2026년 11월 (한국 시간) = [10-31T15:00Z, 11-30T15:00Z)
+const FROM = new Date("2026-10-31T15:00:00.000Z");
+const TO = new Date("2026-11-30T15:00:00.000Z");
+
+const application = (overrides: Record<string, unknown>) => ({
+  id: "app-1",
+  companyName: "카카오",
+  position: "프론트엔드 개발자",
+  status: "INTERVIEW",
+  appliedAt: new Date("2026-11-03T00:00:00.000Z"),
+  deadlineAt: null,
+  interviewAt: null,
+  ...overrides,
+});
+
+describe("getCalendarEvents()", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockStudy.findMany.mockResolvedValue([] as never);
+    mockApplication.findMany.mockResolvedValue([] as never);
+  });
+
+  it("본인 데이터만, 기간 [from, to) 안의 학습일·지원일·마감일·면접일로 조회한다", async () => {
+    await getCalendarEvents(USER_ID, FROM, TO);
+
+    const range = { gte: FROM, lt: TO };
+    expect(mockStudy.findMany).toHaveBeenCalledWith({
+      where: { userId: USER_ID, studyDate: range },
+      select: { id: true, title: true, category: true, studyTime: true, studyDate: true },
+    });
+    expect(mockApplication.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: USER_ID,
+          OR: [{ appliedAt: range }, { deadlineAt: range }, { interviewAt: range }],
+        },
+      }),
+    );
+  });
+
+  it("학습 기록과 지원 내역 일정을 날짜순으로 합친다", async () => {
+    mockStudy.findMany.mockResolvedValue([
+      {
+        id: "study-1",
+        title: "React Query 정리",
+        category: "Frontend",
+        studyTime: 90,
+        studyDate: new Date("2026-11-10T00:00:00.000Z"),
+      },
+    ] as never);
+    mockApplication.findMany.mockResolvedValue([
+      application({
+        deadlineAt: new Date("2026-11-07T00:00:00.000Z"),
+        interviewAt: new Date("2026-11-21T05:00:00.000Z"),
+      }),
+    ] as never);
+
+    const events = await getCalendarEvents(USER_ID, FROM, TO);
+
+    expect(events.map((e) => [e.type, e.date.toISOString()])).toEqual([
+      ["APPLIED", "2026-11-03T00:00:00.000Z"],
+      ["DEADLINE", "2026-11-07T00:00:00.000Z"],
+      ["STUDY", "2026-11-10T00:00:00.000Z"],
+      ["INTERVIEW", "2026-11-21T05:00:00.000Z"],
+    ]);
+    expect(events[2]).toEqual({
+      type: "STUDY",
+      date: new Date("2026-11-10T00:00:00.000Z"),
+      studyId: "study-1",
+      title: "React Query 정리",
+      category: "Frontend",
+      studyTime: 90,
+    });
+    expect(events[3]).toEqual({
+      type: "INTERVIEW",
+      date: new Date("2026-11-21T05:00:00.000Z"),
+      applicationId: "app-1",
+      companyName: "카카오",
+      position: "프론트엔드 개발자",
+      status: "INTERVIEW",
+    });
+  });
+
+  it("지원 내역의 날짜 중 기간 밖이거나 비어 있는 것은 일정으로 만들지 않는다", async () => {
+    mockApplication.findMany.mockResolvedValue([
+      application({
+        // 지원일은 10월 (기간 밖), 면접일만 기간 안
+        appliedAt: new Date("2026-10-20T00:00:00.000Z"),
+        deadlineAt: null,
+        interviewAt: new Date("2026-11-05T01:00:00.000Z"),
+      }),
+    ] as never);
+
+    const events = await getCalendarEvents(USER_ID, FROM, TO);
+
+    expect(events.map((e) => e.type)).toEqual(["INTERVIEW"]);
+  });
+
+  it("기간 경계: from 은 포함하고 to 는 제외한다", async () => {
+    mockApplication.findMany.mockResolvedValue([
+      application({ appliedAt: FROM, deadlineAt: TO }),
+    ] as never);
+
+    const events = await getCalendarEvents(USER_ID, FROM, TO);
+
+    expect(events.map((e) => e.type)).toEqual(["APPLIED"]);
+  });
+
+  it("일정이 없으면 빈 배열", async () => {
+    await expect(getCalendarEvents(USER_ID, FROM, TO)).resolves.toEqual([]);
+  });
+});
+
+describe("calendarQuerySchema", () => {
+  it("올바른 기간이면 통과한다", () => {
+    expect(
+      calendarQuerySchema.safeParse({ from: FROM.toISOString(), to: TO.toISOString() }).success,
+    ).toBe(true);
+    // 연간 보기 (윤년 366일)
+    expect(calendarQuerySchema.safeParse({ from: "2028-01-01", to: "2029-01-01" }).success).toBe(true);
+  });
+
+  it.each([
+    ["from 누락", { to: "2026-11-30" }],
+    ["날짜가 아님", { from: "어제", to: "2026-11-30" }],
+    ["to 가 from 보다 앞섬", { from: "2026-11-30", to: "2026-11-01" }],
+    ["from 과 to 가 같음", { from: "2026-11-30", to: "2026-11-30" }],
+    ["400일 초과", { from: "2025-01-01", to: "2026-03-01" }],
+  ])("%s 이면 실패한다", (_name, query) => {
+    expect(calendarQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
