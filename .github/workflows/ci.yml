@@ -1,8 +1,11 @@
 name: CI
 
 on:
+  # 작업 PR 은 모두 dev 대상이므로 dev 도 포함. dev 머지 후에도 한 번 더 확인한다
   pull_request:
-    branches: [main]
+    branches: [main, dev]
+  push:
+    branches: [dev]
   workflow_dispatch:
 
 concurrency:
@@ -36,8 +39,9 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      # 테스트 + 커버리지 기준 검사 (src/services/** 80% 미만이면 실패)
       - name: Test
-        run: npx vitest run
+        run: npm run test:coverage
 
   frontend:
     runs-on: ubuntu-latest
@@ -62,8 +66,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # 테스트 + 커버리지 기준 검사 (src/api/**·src/hooks/** 80% 미만이면 실패)
       - name: Test
-        run: npm test
+        run: npm run test:coverage
 
       - name: Build
         run: npm run build

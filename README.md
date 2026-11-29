@@ -645,7 +645,7 @@ Vercel/Render 같은 더 쉬운 선택지가 있었지만, "배포해봤다"라�
 cd backend
 npx vitest run        # 1회 실행 (npm test 는 watch 모드)
 npx tsc --noEmit      # 타입 체크
-npm run test:coverage # 커버리지 포함 실행
+npm run test:coverage # 커버리지 포함 실행 (services/ 80% 미만이면 실패, coverage/index.html)
 
 cd frontend
 npm test              # vitest run (jsdom)
@@ -658,11 +658,13 @@ npm run lint
 | Backend | 10개 | 112개 | 서비스 유닛 테스트(auth·아이디 찾기·study·project·application·resume·ai·sms) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) |
 | Frontend | 13개 | 138개 | axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면 |
 
-- 프론트엔드 커버리지(2026-11-29): `api/` 99% · `hooks/` 100% (statements 기준). 화면(`pages/`)은 핵심 화면만 테스트하고 있어 전체는 약 59% 입니다.
-
+- 커버리지(2026-11-29, statements 기준)
+  - 백엔드: `services/` 91% (전체 81%). 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
+  - 프론트엔드: `api/` 99% · `hooks/` 100%. 화면(`pages/`)은 핵심 화면만 테스트하고 있어 전체는 약 59% 입니다.
+  - 위 계층별 80% 기준은 CI 에서 강제합니다.
 - 통합 테스트는 단위 테스트가 잡지 못하는 문제(미들웨어 누락, 의존성 override 로 인한 런타임 오류)를 실제로 잡아낸 이력이 있습니다.
 - DB 는 테스트에서 mock 으로 대체합니다. 마이그레이션·FK 동작은 로컬 Postgres(`docker-compose.dev.yml`)에 적용해서 따로 확인합니다.
-- 백엔드·프론트 테스트 모두 GitHub Actions 배포 파이프라인의 필수 게이트입니다.
+- 백엔드·프론트 테스트 모두 PR 검사(CI)와 배포 파이프라인의 필수 게이트입니다.
 
 ---
 
@@ -691,13 +693,18 @@ flowchart LR
 
 ## CI/CD
 
-워크플로는 두 개입니다.
+워크플로는 세 개입니다.
 
-**`.github/workflows/ci.yml`** — `main` 대상 Pull Request 에서 실행 (머지 전 검사)
+**`.github/workflows/ci.yml`** — `dev`·`main` 대상 Pull Request, `dev` push 에서 실행 (머지 전·후 검사)
 
 | Backend | Frontend |
 | --- | --- |
-| `npm ci` → `npm audit` → `tsc --noEmit` → `vitest run` | `npm ci` → `npm audit` → `lint` → `test` → `build` |
+| `npm ci` → `npm audit` → `tsc --noEmit` → `test:coverage` | `npm ci` → `npm audit` → `lint` → `test:coverage` → `build` |
+
+- `test:coverage` 는 테스트 실행과 함께 계층별 커버리지 기준(백엔드 `services/`, 프론트 `api/`·`hooks/` 80%)을 검사합니다.
+- 작업 브랜치는 모두 `dev` 로 PR 을 보내므로, 머지 전에 이 검사가 실행됩니다.
+
+**`.github/workflows/close-issues.yml`** — `dev` 로 머지된 PR 본문의 `Closes #N` 이슈를 닫음 (GitHub 기본 동작은 기본 브랜치 머지 때만 닫힘)
 
 **`.github/workflows/deploy.yml`** — `main` 브랜치에 push 되면 실행 (배포)
 
