@@ -67,7 +67,7 @@ function renderPage() {
           <Routes>
             <Route path="/app/job-postings/:id" element={<JobPostingDetailPage />} />
             <Route path="/app/job-postings" element={<p>공고 목록 화면</p>} />
-            <Route path="/app/applications" element={<p>지원 현황 화면</p>} />
+            <Route path="/app/applications/:id" element={<p>지원 내역 상세 화면</p>} />
           </Routes>
         </MemoryRouter>
       </ToastProvider>
@@ -173,7 +173,7 @@ describe("JobPostingDetailPage", () => {
     expect(within(history).getByRole("button", { name: /2026-11-20 14:00/ })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("지원 내역 만들기를 누르면 공고로 지원 내역을 만들고, 이미 있으면 지원 현황으로 안내한다", async () => {
+  it("지원 내역 만들기를 누르면 공고로 지원 내역을 만들고, 이미 있으면 그 지원 내역으로 안내한다", async () => {
     const user = userEvent.setup();
     vi.mocked(jobPostingApi.createApplicationFromJobPosting).mockResolvedValue({ success: true, data: {} as never });
     renderPage();
@@ -186,8 +186,8 @@ describe("JobPostingDetailPage", () => {
     await user.click(screen.getByRole("button", { name: "지원 내역 만들기" }));
 
     expect(vi.mocked(jobPostingApi.createApplicationFromJobPosting).mock.calls[0]?.[0]).toBe("p1");
-    await user.click(await screen.findByRole("button", { name: "지원 현황에서 보기" }));
-    expect(screen.getByText("지원 현황 화면")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "지원 내역 보기" }));
+    expect(screen.getByText("지원 내역 상세 화면")).toBeInTheDocument();
   });
 
   it("삭제를 확인하면 공고를 지우고 목록으로 돌아간다", async () => {

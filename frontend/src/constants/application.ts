@@ -1,4 +1,4 @@
-import type { ApplicationStatus } from "../api/application";
+import type { ApplicationStatus, InterviewType } from "../api/application";
 
 /** 전형 진행 순서 (파이프라인·필터·차트 공통) */
 export const APPLICATION_STATUSES: ApplicationStatus[] = [
@@ -16,6 +16,18 @@ export const APPLICATION_STATUS_LABEL: Record<ApplicationStatus, string> = {
   FINAL_PASS: "최종합격",
   REJECTED: "불합격",
 };
+
+export const INTERVIEW_TYPES: InterviewType[] = ["ONLINE", "OFFLINE", "PHONE", "OTHER"];
+
+export const INTERVIEW_TYPE_LABEL: Record<InterviewType, string> = {
+  ONLINE: "온라인",
+  OFFLINE: "대면",
+  PHONE: "전화",
+  OTHER: "기타",
+};
+
+/** "2차 면접" */
+export const interviewRoundLabel = (round: number) => `${round}차 면접`;
 
 /** 아직 결과가 나오지 않은 단계 */
 export const IN_PROGRESS_STATUSES: ApplicationStatus[] = ["APPLIED", "DOCUMENT_PASS", "INTERVIEW"];

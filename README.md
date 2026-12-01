@@ -67,7 +67,8 @@
 
 - 학습 기록 CRUD (제목, 내용, 카테고리, 학습 시간, 학습한 날짜)
 - 프로젝트 CRUD (제목, 설명, 기술 스택, GitHub/배포 링크)
-- 지원 현황 CRUD (회사명, 포지션, 진행 상태 5단계, 공고 마감일·면접 일시(선택), 메모)
+- 지원 현황 CRUD (회사명, 포지션, 진행 상태 5단계, 공고 마감일(선택), 메모)
+- 지원 내역 상세 — 단계 변경 기록(생성 시 최초 단계부터, 단계를 바꿀 때마다 이전·새 단계·메모·시각) 타임라인, 면접 일정 여러 건(차수·유형·일시·장소·메모) 추가·수정·삭제
 - 지원 현황 표 / 칸반 보기 전환, 회사명·포지션·메모 검색, 전형 단계 필터 (단계별 건수 표시)
 
 ### 채용 공고 관리 · AI 적합도 분석
@@ -81,7 +82,7 @@
 
 ### 캘린더
 
-- 지원일·공고 마감일·면접 일시와 학습 기록, 아직 지원하지 않은 채용 공고의 마감일을 **월간 / 일간 / 연간**으로 보기
+- 지원일·공고 마감일·면접 일정(차수별)과 학습 기록, 아직 지원하지 않은 채용 공고의 마감일을 **월간 / 일간 / 연간**으로 보기
 - 월간: 날짜 칸에 일정 종류(마감·면접·지원·학습)와 이름 표시, 날짜를 누르면 그날 일정 목록으로. 방향키로 날짜 이동
 - 일간: 그날 일정을 시각순으로, 항목에서 지원 현황·학습 기록·채용 공고 화면으로 이동
 - 연간: 날짜별 활동량(학습 시간 + 지원 일정)을 색 농도로 표시하고 연간 합계(학습 시간·활동한 날·지원 일정)
@@ -286,6 +287,8 @@ erDiagram
     USER ||--o{ RESUME : "업로드"
     USER ||--o{ AI_ANALYSIS : "요청"
     APPLICATION ||--o{ AI_ANALYSIS : "기반"
+    APPLICATION ||--o{ APPLICATION_STATUS_HISTORY : "단계 변경 기록"
+    APPLICATION ||--o{ INTERVIEW : "면접 일정"
     USER ||--o{ JOB_POSTING : "등록"
     JOB_POSTING |o--o{ APPLICATION : "지원 내역 생성"
     JOB_POSTING ||--o{ JOB_FIT_ANALYSIS : "적합도 분석"
@@ -328,9 +331,25 @@ erDiagram
         enum status
         datetime appliedAt
         datetime deadlineAt
-        datetime interviewAt
         string memo
         string jobPostingId FK
+    }
+    APPLICATION_STATUS_HISTORY {
+        string id PK
+        string applicationId FK
+        enum fromStatus
+        enum toStatus
+        string memo
+        datetime changedAt
+    }
+    INTERVIEW {
+        string id PK
+        string applicationId FK
+        int round
+        enum type
+        datetime scheduledAt
+        string location
+        string memo
     }
     JOB_POSTING {
         string id PK
@@ -370,6 +389,7 @@ erDiagram
 
 - `RESUME` 는 `(userId, version)` 유니크 — 같은 사용자의 이력서 버전 중복 방지
 - `AI_ANALYSIS → APPLICATION` 은 `ON DELETE CASCADE` — 지원 내역 삭제 시 AI 분석도 함께 삭제
+- `APPLICATION_STATUS_HISTORY`·`INTERVIEW → APPLICATION` 도 `ON DELETE CASCADE` — 소유자는 지원 내역의 `userId` 로 확인
 - `APPLICATION → JOB_POSTING` 은 선택 관계 + `ON DELETE SET NULL` — 공고를 지워도 지원 내역은 남고 연결만 해제
 - `JOB_FIT_ANALYSIS → JOB_POSTING` 은 `ON DELETE CASCADE` — 공고 삭제 시 적합도 분석 기록도 함께 삭제
 
@@ -403,7 +423,10 @@ erDiagram
 | GET / POST | `/projects` | 프로젝트 목록 조회 / 생성 | ✓ |
 | PATCH / DELETE | `/projects/:id` | 프로젝트 수정 / 삭제 | ✓ |
 | GET / POST | `/applications` | 지원 현황 목록 조회 / 생성 | ✓ |
-| PATCH / DELETE | `/applications/:id` | 지원 현황 수정 / 삭제 | ✓ |
+| GET / PATCH / DELETE | `/applications/:id` | 지원 현황 상세 / 수정(단계가 바뀌면 변경 기록 추가) / 삭제 | ✓ |
+| GET | `/applications/:id/history` | 단계 변경 기록 (오래된 순) | ✓ |
+| GET / POST | `/applications/:id/interviews` | 면접 일정 목록 / 추가 | ✓ |
+| PATCH / DELETE | `/applications/:id/interviews/:interviewId` | 면접 일정 수정 / 삭제 | ✓ |
 | GET / POST | `/resumes` | 이력서 목록 조회 / 업로드 | ✓ |
 | DELETE | `/resumes/:id` | 이력서 삭제 | ✓ |
 | GET | `/dashboard` | 대시보드 통계 조회 | ✓ |

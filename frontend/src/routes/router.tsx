@@ -16,6 +16,7 @@ const DashboardPage = lazy(() => import("../pages/DashboardPage"));
 const StudiesPage = lazy(() => import("../pages/StudiesPage"));
 const ProjectsPage = lazy(() => import("../pages/ProjectsPage"));
 const ApplicationsPage = lazy(() => import("../pages/ApplicationsPage"));
+const ApplicationDetailPage = lazy(() => import("../pages/ApplicationDetailPage"));
 const AIPage = lazy(() => import("../pages/AIPage"));
 const ResumePage = lazy(() => import("../pages/ResumePage"));
 const CalendarPage = lazy(() => import("../pages/CalendarPage"));
@@ -82,6 +83,7 @@ export const router = createBrowserRouter([
           { path: "job-postings", element: withSuspense(<JobPostingsPage />) },
           { path: "job-postings/:id", element: withSuspense(<JobPostingDetailPage />) },
           { path: "applications", element: withSuspense(<ApplicationsPage />) },
+          { path: "applications/:id", element: withSuspense(<ApplicationDetailPage />) },
           { path: "ai", element: withSuspense(<AIPage />) },
           { path: "resumes", element: withSuspense(<ResumePage />) },
           { path: "profile", element: withSuspense(<ProfilePage />) },

@@ -119,9 +119,8 @@ model Application {
 
   appliedAt   DateTime
 
-  // 공고 마감일·면접 일시 (캘린더 표시용, 선택 입력)
+  // 공고 마감일 (캘린더 표시용, 선택 입력). 면접 일정은 Interview 테이블에 여러 건 저장
   deadlineAt  DateTime?
-  interviewAt DateTime?
 
   memo        String?
 
@@ -131,6 +130,8 @@ model Application {
   userId      String
   user        User         @relation(fields: [userId], references: [id])
   aiAnalyses  AiAnalysis[]
+  statusHistories ApplicationStatusHistory[]
+  interviews      Interview[]
 
   // 공고에서 만든 지원 내역이면 원본 공고와 연결 (공고 삭제 시 연결만 끊고 지원 내역은 남긴다)
   jobPostingId String?
@@ -145,6 +146,45 @@ enum ApplicationStatus {
   INTERVIEW
   FINAL_PASS
   REJECTED
+}
+
+// 지원 내역의 단계 변경 기록. 생성 시 최초 단계(fromStatus = null)를 남기고, 단계가 바뀔 때마다 한 행씩 쌓는다
+model ApplicationStatusHistory {
+  id            String             @id @default(uuid())
+  applicationId String
+  // 지원 내역 삭제 시 기록도 함께 삭제
+  application   Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fromStatus    ApplicationStatus?
+  toStatus      ApplicationStatus
+  memo          String?
+  changedAt     DateTime           @default(now())
+
+  @@index([applicationId, changedAt])
+}
+
+enum InterviewType {
+  ONLINE
+  OFFLINE
+  PHONE
+  OTHER
+}
+
+// 면접 일정 (지원 내역 하나에 여러 건)
+model Interview {
+  id            String        @id @default(uuid())
+  applicationId String
+  application   Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  // 면접 차수 (1차, 2차 ...)
+  round         Int
+  type          InterviewType
+  scheduledAt   DateTime
+  location      String?
+  memo          String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([applicationId, scheduledAt])
+  @@index([scheduledAt])
 }
 
 model Resume {

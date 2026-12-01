@@ -2,8 +2,10 @@ import { prisma } from "../prisma/prisma";
 
 type ApplicationStatus = "APPLIED" | "DOCUMENT_PASS" | "INTERVIEW" | "FINAL_PASS" | "REJECTED";
 
-/** 지원 내역에서 나오는 일정: 지원일·공고 마감일·면접 일시 */
-export type ApplicationEventType = "APPLIED" | "DEADLINE" | "INTERVIEW";
+/** 지원 내역에서 나오는 일정: 지원일·공고 마감일 */
+export type ApplicationEventType = "APPLIED" | "DEADLINE";
+
+type InterviewType = "ONLINE" | "OFFLINE" | "PHONE" | "OTHER";
 
 export type CalendarEvent =
   | {
@@ -24,6 +26,19 @@ export type CalendarEvent =
       status: ApplicationStatus;
     }
   | {
+      /** 면접 일정 (지원 내역 하나에 여러 건) */
+      type: "INTERVIEW";
+      date: Date;
+      applicationId: string;
+      companyName: string;
+      position: string;
+      status: ApplicationStatus;
+      interviewId: string;
+      round: number;
+      interviewType: InterviewType;
+      location: string | null;
+    }
+  | {
       /** 채용 공고 마감일 (지원 내역이 연결되지 않은 공고만) */
       type: "JOB_POSTING_DEADLINE";
       date: Date;
@@ -34,13 +49,13 @@ export type CalendarEvent =
 
 /**
  * 기간 [from, to) 안의 일정을 날짜순으로 돌려준다.
- * 지원 내역 하나에서 지원일·마감일·면접일이 각각 기간 안에 있으면 일정이 여러 개 나온다.
+ * 지원 내역 하나에서 지원일·마감일이 각각 기간 안에 있으면 일정이 여러 개 나온다. 면접은 면접 일정마다 하나씩 나온다.
  * 채용 공고 마감일은 지원 내역이 연결되지 않은 공고만 넣는다 (연결되면 지원 내역의 마감일로 표시되므로 중복 방지).
  */
 export const getCalendarEvents = async (userId: string, from: Date, to: Date): Promise<CalendarEvent[]> => {
   const inRange = { gte: from, lt: to };
 
-  const [studies, applications, jobPostings] = await Promise.all([
+  const [studies, applications, interviews, jobPostings] = await Promise.all([
     prisma.study.findMany({
       where: { userId, studyDate: inRange },
       select: { id: true, title: true, category: true, studyTime: true, studyDate: true },
@@ -48,7 +63,7 @@ export const getCalendarEvents = async (userId: string, from: Date, to: Date): P
     prisma.application.findMany({
       where: {
         userId,
-        OR: [{ appliedAt: inRange }, { deadlineAt: inRange }, { interviewAt: inRange }],
+        OR: [{ appliedAt: inRange }, { deadlineAt: inRange }],
       },
       select: {
         id: true,
@@ -57,7 +72,17 @@ export const getCalendarEvents = async (userId: string, from: Date, to: Date): P
         status: true,
         appliedAt: true,
         deadlineAt: true,
-        interviewAt: true,
+      },
+    }),
+    prisma.interview.findMany({
+      where: { scheduledAt: inRange, application: { userId } },
+      select: {
+        id: true,
+        round: true,
+        type: true,
+        scheduledAt: true,
+        location: true,
+        application: { select: { id: true, companyName: true, position: true, status: true } },
       },
     }),
     prisma.jobPosting.findMany({
@@ -87,12 +112,24 @@ export const getCalendarEvents = async (userId: string, from: Date, to: Date): P
     const dates: [ApplicationEventType, Date | null][] = [
       ["APPLIED", application.appliedAt],
       ["DEADLINE", application.deadlineAt],
-      ["INTERVIEW", application.interviewAt],
     ];
     return dates
       .filter((entry): entry is [ApplicationEventType, Date] => isInRange(entry[1]))
       .map(([type, date]) => ({ type, date, ...base }));
   });
+
+  const interviewEvents: CalendarEvent[] = interviews.map((interview) => ({
+    type: "INTERVIEW",
+    date: interview.scheduledAt,
+    applicationId: interview.application.id,
+    companyName: interview.application.companyName,
+    position: interview.application.position,
+    status: interview.application.status,
+    interviewId: interview.id,
+    round: interview.round,
+    interviewType: interview.type,
+    location: interview.location,
+  }));
 
   const jobPostingEvents: CalendarEvent[] = jobPostings
     .filter((posting) => isInRange(posting.deadlineAt))
@@ -104,5 +141,5 @@ export const getCalendarEvents = async (userId: string, from: Date, to: Date): P
       position: posting.position,
     }));
 
-  return [...studyEvents, ...applicationEvents, ...jobPostingEvents].sort((a, b) => a.date.getTime() - b.date.getTime());
+  return [...studyEvents, ...applicationEvents, ...interviewEvents, ...jobPostingEvents].sort((a, b) => a.date.getTime() - b.date.getTime());
 };

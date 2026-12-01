@@ -32,14 +32,12 @@ const appEvent = (
   id: string,
   date: string,
   companyName = "카카오",
-): CalendarEvent => ({
-  type,
-  date,
-  applicationId: id,
-  companyName,
-  position: "프론트엔드 개발자",
-  status: "INTERVIEW",
-});
+): CalendarEvent => {
+  const base = { date, applicationId: id, companyName, position: "프론트엔드 개발자", status: "INTERVIEW" as const };
+  return type === "INTERVIEW"
+    ? { ...base, type, interviewId: `i-${id}-${date}`, round: 2, interviewType: "OFFLINE", location: "판교 오피스" }
+    : { ...base, type };
+};
 
 const EVENTS: CalendarEvent[] = [
   appEvent("DEADLINE", "a1", "2026-11-07T00:00:00.000Z", "네이버"),
@@ -68,7 +66,7 @@ function renderCalendar(path = "/app/calendar") {
               </>
             }
           />
-          <Route path="/app/applications" element={<p>지원 현황 화면</p>} />
+          <Route path="/app/applications/:id" element={<p>지원 내역 상세 화면</p>} />
           <Route path="/app/studies" element={<p>학습 기록 화면</p>} />
           <Route path="/app/job-postings/:id" element={<p>채용 공고 상세 화면</p>} />
         </Routes>
@@ -182,9 +180,11 @@ describe("CalendarPage", () => {
     expect(within(item).getByText("00:30")).toBeInTheDocument(); // 면접 시각 (한국 시간)
     expect(within(item).getByText("카카오")).toBeInTheDocument();
     expect(within(item).getByText("면접")).toBeInTheDocument();
+    // 면접 차수·유형·장소
+    expect(within(item).getByText("프론트엔드 개발자 · 2차 면접 · 대면 · 판교 오피스")).toBeInTheDocument();
 
     await user.click(within(item).getByRole("link", { name: /카카오 면접/ }));
-    expect(screen.getByText("지원 현황 화면")).toBeInTheDocument();
+    expect(screen.getByText("지원 내역 상세 화면")).toBeInTheDocument();
   });
 
   it("일간: 채용 공고 마감은 '공고 마감' 으로 보이고 공고 상세로 이동한다", async () => {

@@ -49,11 +49,20 @@
 | --- | --- | --- |
 | GET | /applications | 목록 |
 | GET | /applications/:id | 단건 조회 |
-| POST | /applications | 생성 (status: APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED · 선택: appliedAt, deadlineAt, interviewAt, memo) |
-| PATCH | /applications/:id | 부분 수정 (허용 필드: companyName, position, status, deadlineAt, interviewAt, memo · 날짜를 `null` 로 보내면 지움 · appliedAt 은 수정 불가) |
-| DELETE | /applications/:id | 삭제 (연결된 AI 분석도 함께 삭제) |
+| POST | /applications | 생성 (status: APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED · 선택: appliedAt, deadlineAt, memo). 최초 단계를 단계 변경 기록의 첫 행(fromStatus = null)으로 저장 |
+| PATCH | /applications/:id | 부분 수정 (허용 필드: companyName, position, status, statusMemo, deadlineAt, memo · 날짜를 `null` 로 보내면 지움 · appliedAt 은 수정 불가). 단계가 실제로 바뀌면 같은 트랜잭션에서 변경 기록 추가 (같은 단계면 기록 없음, statusMemo 는 기록에만 저장) |
+| DELETE | /applications/:id | 삭제 (AI 분석·단계 변경 기록·면접 일정도 함께 삭제) |
+| GET | /applications/:id/history | 단계 변경 기록 (오래된 순: fromStatus, toStatus, memo, changedAt) |
+| GET | /applications/:id/interviews | 면접 일정 목록 (일시순) |
+| POST | /applications/:id/interviews | 면접 일정 추가 (round 1~20, type: ONLINE·OFFLINE·PHONE·OTHER, scheduledAt · 선택: location 200자, memo 1000자) |
+| PATCH | /applications/:id/interviews/:interviewId | 면접 일정 부분 수정 (location·memo 는 `null` 로 지움, 그 외 필드는 400) |
+| DELETE | /applications/:id/interviews/:interviewId | 면접 일정 삭제 |
 
-날짜 필드(appliedAt·deadlineAt·interviewAt, 학습 기록 studyDate)는 `"2026-11-30"` 또는 시간대를 포함한 ISO 8601(`"2026-12-03T14:00:00+09:00"`)을 받습니다. 해석할 수 없는 값은 400 입니다.
+- 단계를 동시에 바꿔도 기록의 "이전 단계"가 어긋나지 않도록 지원 내역 행을 `SELECT ... FOR UPDATE` 로 잠근 뒤 현재 단계를 읽습니다.
+- 면접 일정은 지원 내역 소유자만 조회·수정할 수 있습니다 (다른 사용자의 지원 내역·면접은 404).
+- 2026-12-01 마이그레이션에서 기존 `Application.interviewAt` 값은 1차 면접(type `OTHER`)으로 옮기고 컬럼을 삭제했습니다. 이제 `interviewAt` 을 보내면 생성은 무시, 수정은 400 입니다.
+
+날짜 필드(appliedAt·deadlineAt·scheduledAt, 학습 기록 studyDate)는 `"2026-11-30"` 또는 시간대를 포함한 ISO 8601(`"2026-12-03T14:00:00+09:00"`)을 받습니다. 해석할 수 없는 값은 400 입니다.
 
 ## Calendar
 
@@ -66,10 +75,11 @@
 | type | 날짜 | 포함 필드 |
 | --- | --- | --- |
 | `STUDY` | 학습 기록의 studyDate | studyId, title, category, studyTime(분) |
-| `APPLIED` · `DEADLINE` · `INTERVIEW` | 지원 내역의 appliedAt · deadlineAt · interviewAt | applicationId, companyName, position, status |
+| `APPLIED` · `DEADLINE` | 지원 내역의 appliedAt · deadlineAt | applicationId, companyName, position, status |
+| `INTERVIEW` | 면접 일정의 scheduledAt (면접마다 하나) | applicationId, companyName, position, status, interviewId, round, interviewType, location |
 | `JOB_POSTING_DEADLINE` | 채용 공고의 deadlineAt (지원 내역이 연결되지 않은 공고만) | jobPostingId, companyName, position |
 
-지원 내역 하나에서 지원일·마감일·면접일이 각각 기간 안에 있으면 일정이 여러 개 나옵니다.
+지원 내역 하나에서 지원일·마감일·면접 일정이 각각 기간 안에 있으면 일정이 여러 개 나옵니다.
 공고로 지원 내역을 만들면 마감일이 지원 내역에 복사되므로, 그 공고의 마감은 `JOB_POSTING_DEADLINE` 대신 지원 내역의 `DEADLINE` 으로만 나옵니다 (중복 표시 방지).
 
 ## Job Posting

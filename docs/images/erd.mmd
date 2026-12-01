@@ -7,6 +7,8 @@ erDiagram
     USER ||--o{ JOB_POSTING : "등록"
     USER ||--o{ JOB_FIT_ANALYSIS : "요청"
     APPLICATION ||--o{ AI_ANALYSIS : "기반 (CASCADE)"
+    APPLICATION ||--o{ APPLICATION_STATUS_HISTORY : "단계 변경 기록 (CASCADE)"
+    APPLICATION ||--o{ INTERVIEW : "면접 일정 (CASCADE)"
     JOB_POSTING |o--o{ APPLICATION : "지원 내역 생성 (SET NULL)"
     JOB_POSTING ||--o{ JOB_FIT_ANALYSIS : "적합도 분석 (CASCADE)"
 
@@ -50,7 +52,23 @@ erDiagram
         enum status
         datetime appliedAt
         datetime deadlineAt
-        datetime interviewAt
+        string memo
+    }
+    APPLICATION_STATUS_HISTORY {
+        string id PK
+        string applicationId FK
+        enum fromStatus
+        enum toStatus
+        string memo
+        datetime changedAt
+    }
+    INTERVIEW {
+        string id PK
+        string applicationId FK
+        int round
+        enum type
+        datetime scheduledAt
+        string location
         string memo
     }
     RESUME {
