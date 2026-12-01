@@ -1,10 +1,15 @@
 import { Router } from "express";
 import multer from "multer";
 import { authenticate } from "../middlewares/auth.middleware";
+import { validate } from "../middlewares/validate.middleware";
+import { aiLimiter } from "../middlewares/rateLimit.middleware";
+import { analyzeResumeSchema } from "../validations/resume.validation";
 import {
   uploadResumeController,
   getResumesController,
   deleteResumeController,
+  analyzeResumeController,
+  getResumeAnalysesController,
 } from "../controllers/resume.controller";
 
 const router = Router();
@@ -23,5 +28,71 @@ router.use(authenticate);
 router.get("/", getResumesController);
 router.post("/", upload.single("file"), uploadResumeController);
 router.delete("/:id", deleteResumeController);
+
+/**
+ * @swagger
+ * /resumes/{id}/analyses:
+ *   post:
+ *     summary: 이력서 AI 분석 실행
+ *     description: |
+ *       저장된 이력서 파일(PDF·DOCX)에서 텍스트를 뽑아 강점·보완점·수정 제안을 분석합니다 (DOC 는 분석 불가).
+ *       jobPostingId 를 보내면 그 공고의 요구사항 기준으로 분석합니다.
+ *       요청 안에서 분석을 끝내고 결과를 저장합니다. 실패해도 FAILED 기록(사유)이 남습니다.
+ *       AI 요청 제한(시간당 20회)이 적용됩니다.
+ *     tags: [Resumes]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *             properties:
+ *               jobPostingId:
+ *                 type: string
+ *                 description: 기준 공고 ID (선택, 본인 공고만)
+ *     responses:
+ *       201:
+ *         description: 완료된 분석 (status COMPLETED, summary, strengths, improvements, suggestions, jobPosting)
+ *       400:
+ *         description: 검증 실패 (스키마에 없는 필드 포함)
+ *       404:
+ *         description: 이력서 또는 기준 공고가 없거나 본인 것이 아님
+ *       409:
+ *         description: 같은 이력서의 분석이 이미 진행 중
+ *       422:
+ *         description: 텍스트를 뽑을 수 없는 파일 (DOC, 스캔 이미지 PDF, 암호·손상 파일). FAILED 기록에 사유 저장
+ *       429:
+ *         description: AI 요청 제한 초과
+ *       502:
+ *         description: 이력서 파일을 읽지 못했거나 AI 응답 실패. FAILED 기록에 사유 저장
+ *   get:
+ *     summary: 이력서 AI 분석 기록 (최신순, 최근 10건)
+ *     description: 2분 넘게 진행 중(PENDING)인 기록은 실패로 정리한 뒤 반환합니다.
+ *     tags: [Resumes]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: 분석 기록 목록
+ *       404:
+ *         description: 이력서가 없거나 본인 것이 아님
+ */
+router.post("/:id/analyses", aiLimiter, validate(analyzeResumeSchema), analyzeResumeController);
+router.get("/:id/analyses", getResumeAnalysesController);
 
 export default router;

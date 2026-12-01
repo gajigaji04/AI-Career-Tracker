@@ -11,7 +11,7 @@ export const EXPERIENCE_LABELS: Record<string, string> = {
 };
 
 // 프롬프트에서 데이터 영역을 구분하는 태그. 입력 안에 같은 태그가 있으면 영역을 벗어날 수 있으므로 지운다.
-const DELIMITER_TAG = /<\s*\/?\s*(job_posting|candidate|application)\b[^>]*>/gi;
+const DELIMITER_TAG = /<\s*\/?\s*(job_posting|candidate|application|resume)\b[^>]*>/gi;
 // 줄바꿈·탭을 제외한 제어 문자
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;

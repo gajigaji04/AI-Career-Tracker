@@ -11,6 +11,9 @@ erDiagram
     APPLICATION ||--o{ INTERVIEW : "면접 일정 (CASCADE)"
     JOB_POSTING |o--o{ APPLICATION : "지원 내역 생성 (SET NULL)"
     JOB_POSTING ||--o{ JOB_FIT_ANALYSIS : "적합도 분석 (CASCADE)"
+    USER ||--o{ RESUME_ANALYSIS : "요청"
+    RESUME ||--o{ RESUME_ANALYSIS : "AI 분석 (CASCADE)"
+    JOB_POSTING |o--o{ RESUME_ANALYSIS : "분석 기준 (SET NULL)"
 
     USER {
         string id PK
@@ -70,6 +73,18 @@ erDiagram
         datetime scheduledAt
         string location
         string memo
+    }
+    RESUME_ANALYSIS {
+        string id PK
+        string userId FK
+        string resumeId FK
+        string jobPostingId FK
+        enum status
+        string summary
+        string_array strengths
+        string_array improvements
+        string_array suggestions
+        string errorMessage
     }
     RESUME {
         string id PK

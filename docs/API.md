@@ -105,7 +105,16 @@
 | --- | --- | --- |
 | GET | /resumes | 목록 (다운로드 URL 은 5분짜리 서명 URL) |
 | POST | /resumes | 업로드 (`multipart/form-data`, 필드명 `file`, PDF/DOC/DOCX, 10MB, 파일 시그니처 검증) |
-| DELETE | /resumes/:id | 삭제 (S3 객체 포함) |
+| DELETE | /resumes/:id | 삭제 (S3 객체·AI 분석 기록 포함) |
+| GET | /resumes/:id/analyses | AI 분석 기록 (최신순 10건, 기준 공고 `jobPosting` 포함). 2분 넘게 PENDING 인 기록은 FAILED 로 정리 |
+| POST | /resumes/:id/analyses | AI 분석 실행 (body 선택: `jobPostingId` — 본인 공고만). 요청 제한 1시간 20회 |
+
+이력서 분석 응답·상태:
+
+- 저장된 파일을 S3 에서 읽어 PDF(unpdf)·DOCX(mammoth) 텍스트를 뽑고, 최대 6,000자를 `<resume>` 데이터로 보냅니다. 공고를 고르면 공고 본문 최대 3,000자를 함께 보냅니다.
+- 결과: `summary`(총평), `strengths`, `improvements`, `suggestions` (각 최대 6개). JSON 모드 응답을 Zod 로 검증한 뒤에만 저장합니다.
+- 같은 이력서에 진행 중인 분석이 있으면 409 (이력서 행 `FOR UPDATE` 잠금 후 확인).
+- 실패해도 FAILED 기록과 사유(`errorMessage`)가 남습니다: 텍스트를 뽑을 수 없는 파일(DOC, 스캔 이미지 PDF, 암호·손상 파일)은 422, 파일 읽기·AI 응답 실패는 502.
 
 ## AI
 

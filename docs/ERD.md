@@ -172,6 +172,27 @@
 
 ---
 
+## ResumeAnalysis
+
+이력서 AI 분석 (요청마다 한 행, 최신 행을 결과로 표시)
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 분석 ID |
+| userId | String (FK → User, ON DELETE CASCADE) | 요청한 사용자 |
+| resumeId | String (FK → Resume, **ON DELETE CASCADE**) | 대상 이력서 (버전) |
+| jobPostingId | String? (FK → JobPosting, **ON DELETE SET NULL**) | 기준 공고 (선택) |
+| status | Enum | PENDING, COMPLETED, FAILED |
+| summary | String? | 총평 (완료 시) |
+| strengths / improvements / suggestions | String[] | 강점 / 보완이 필요한 부분 / 추천 수정 사항 |
+| errorMessage | String? | 실패 시 사용자에게 보여줄 사유 (라이브러리·외부 API 원문 오류는 저장하지 않음) |
+| createdAt | DateTime | 요청 시각 (2분 넘게 PENDING 이면 실패로 정리) |
+| completedAt | DateTime? | 완료·실패 시각 |
+
+인덱스: `(resumeId, createdAt)`, `(jobPostingId)`
+
+---
+
 ## AiAnalysis
 
 AI 생성 결과 (덮어쓰지 않고 누적)

@@ -123,6 +123,15 @@ const CASES: Case[] = [
   ["deleteProject", () => projectApi.deleteProject("p1"), "DELETE", "/projects/p1"],
   ["getResumes", () => resumeApi.getResumes(), "GET", "/resumes"],
   ["deleteResume", () => resumeApi.deleteResume("r1"), "DELETE", "/resumes/r1"],
+  ["getResumeAnalyses", () => resumeApi.getResumeAnalyses("r1"), "GET", "/resumes/r1/analyses"],
+  [
+    "analyzeResume (기준 공고)",
+    () => resumeApi.analyzeResume({ resumeId: "r1", jobPostingId: "p1" }),
+    "POST",
+    "/resumes/r1/analyses",
+    { jobPostingId: "p1" },
+  ],
+  ["analyzeResume (일반)", () => resumeApi.analyzeResume({ resumeId: "r1" }), "POST", "/resumes/r1/analyses", {}],
   ["getStudies", () => studyApi.getStudies(), "GET", "/studies"],
   [
     "createStudy",

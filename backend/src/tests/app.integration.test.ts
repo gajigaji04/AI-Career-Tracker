@@ -40,6 +40,14 @@ vi.mock("../prisma/prisma", () => ({
       findMany: vi.fn(),
       create: vi.fn(),
     },
+    resume: {
+      findFirst: vi.fn(),
+    },
+    resumeAnalysis: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
+    },
     interview: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
@@ -842,6 +850,62 @@ describe("/applications/:id/history · /interviews — 인증·검증·소유권
       where: { id: "i-1", applicationId: "app-1", application: { userId: fakeUser.id } },
     });
     expect(mockInterview.delete).toHaveBeenCalledWith({ where: { id: "i-1" } });
+  });
+});
+
+describe("/resumes/:id/analyses — 인증·검증·소유권", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const mockResume = vi.mocked(prisma.resume);
+  const mockResumeAnalysis = vi.mocked(prisma.resumeAnalysis);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("인증 쿠키가 없으면 분석 실행·조회 모두 401", async () => {
+    const [run, list] = await Promise.all([
+      request(app).post("/resumes/r-1/analyses"),
+      request(app).get("/resumes/r-1/analyses"),
+    ]);
+
+    expect([run.status, list.status]).toEqual([401, 401]);
+    expect(mockResume.findFirst).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["스키마에 없는 필드", { jobPostingId: "p-1", userId: "other" }],
+    ["빈 공고 ID", { jobPostingId: "  " }],
+  ])("분석 실행: %s 이면 400 이고 이력서를 조회하지 않는다", async (_name, body) => {
+    const res = await request(app).post("/resumes/r-1/analyses").set("Cookie", auth()).send(body);
+
+    expect(res.status).toBe(400);
+    expect(mockResume.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("남의 이력서면 body 없이 보내도 404 (분석 실행·조회)", async () => {
+    mockResume.findFirst.mockResolvedValue(null);
+
+    const [run, list] = await Promise.all([
+      request(app).post("/resumes/r-1/analyses").set("Cookie", auth()),
+      request(app).get("/resumes/r-1/analyses").set("Cookie", auth()),
+    ]);
+
+    expect([run.status, list.status]).toEqual([404, 404]);
+    expect(mockResume.findFirst).toHaveBeenCalledWith({ where: { id: "r-1", userId: fakeUser.id } });
+    expect(mockResumeAnalysis.findMany).not.toHaveBeenCalled();
+  });
+
+  it("분석 기록 조회: 본인 이력서면 200", async () => {
+    mockResume.findFirst.mockResolvedValue({ id: "r-1", userId: fakeUser.id } as never);
+    mockResumeAnalysis.updateMany.mockResolvedValue({ count: 0 } as never);
+    mockResumeAnalysis.findMany.mockResolvedValue([{ id: "a-1", status: "COMPLETED" }] as never);
+
+    const res = await request(app).get("/resumes/r-1/analyses").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([{ id: "a-1", status: "COMPLETED" }]);
   });
 });
 

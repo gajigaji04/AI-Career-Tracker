@@ -94,6 +94,8 @@
 - 이력서 업로드 (PDF / DOC / DOCX, 최대 10MB, AWS S3 저장, 파일 시그니처로 실제 형식 검증)
 - 버전 자동 관리 (업로드할 때마다 버전 증가, 동시 업로드에도 중복 버전 없음)
 - 다운로드는 5분짜리 서명 URL로 제공 (버킷 퍼블릭 액세스 차단)
+- AI 이력서 분석 — 저장된 PDF·DOCX 에서 텍스트를 뽑아 **총평, 강점, 보완이 필요한 부분, 추천 수정 사항**을 저장하고 버전별 기록을 다시 조회. 채용 공고를 고르면 그 공고의 요구사항 기준으로 분석
+- 텍스트를 뽑을 수 없는 파일(DOC, 스캔 이미지 PDF, 암호·손상 파일)은 실패 사유를 기록하고 화면에 안내. 같은 이력서 중복 요청은 409
 
 ### AI 커리어 분석
 
@@ -179,6 +181,7 @@
 | 파일 업로드 | Multer, AWS S3 |
 | 이메일 | Resend |
 | AI | Groq (Llama 3.3 70B) |
+| 이력서 텍스트 추출 | unpdf (PDF), mammoth (DOCX) |
 | API 문서 | Swagger (swagger-jsdoc / swagger-ui-express) |
 
 ### Database
@@ -292,6 +295,8 @@ erDiagram
     USER ||--o{ JOB_POSTING : "등록"
     JOB_POSTING |o--o{ APPLICATION : "지원 내역 생성"
     JOB_POSTING ||--o{ JOB_FIT_ANALYSIS : "적합도 분석"
+    RESUME ||--o{ RESUME_ANALYSIS : "AI 분석"
+    JOB_POSTING |o--o{ RESUME_ANALYSIS : "분석 기준"
 
     USER {
         string id PK
@@ -371,6 +376,18 @@ erDiagram
         string_array suggestions
         string errorMessage
     }
+    RESUME_ANALYSIS {
+        string id PK
+        string userId FK
+        string resumeId FK
+        string jobPostingId FK
+        enum status
+        string summary
+        string_array strengths
+        string_array improvements
+        string_array suggestions
+        string errorMessage
+    }
     RESUME {
         string id PK
         string userId FK
@@ -392,6 +409,7 @@ erDiagram
 - `APPLICATION_STATUS_HISTORY`·`INTERVIEW → APPLICATION` 도 `ON DELETE CASCADE` — 소유자는 지원 내역의 `userId` 로 확인
 - `APPLICATION → JOB_POSTING` 은 선택 관계 + `ON DELETE SET NULL` — 공고를 지워도 지원 내역은 남고 연결만 해제
 - `JOB_FIT_ANALYSIS → JOB_POSTING` 은 `ON DELETE CASCADE` — 공고 삭제 시 적합도 분석 기록도 함께 삭제
+- `RESUME_ANALYSIS → RESUME` 은 `ON DELETE CASCADE`, `→ JOB_POSTING`(기준 공고)은 `ON DELETE SET NULL` — 공고를 지워도 분석 기록은 남음
 
 전체 컬럼 설명은 [docs/ERD.md](./docs/ERD.md) 참고.
 
@@ -428,7 +446,8 @@ erDiagram
 | GET / POST | `/applications/:id/interviews` | 면접 일정 목록 / 추가 | ✓ |
 | PATCH / DELETE | `/applications/:id/interviews/:interviewId` | 면접 일정 수정 / 삭제 | ✓ |
 | GET / POST | `/resumes` | 이력서 목록 조회 / 업로드 | ✓ |
-| DELETE | `/resumes/:id` | 이력서 삭제 | ✓ |
+| DELETE | `/resumes/:id` | 이력서 삭제 (AI 분석 기록 포함) | ✓ |
+| GET / POST | `/resumes/:id/analyses` | 이력서 AI 분석 기록 조회 / 실행(기준 공고 선택) | ✓ |
 | GET | `/dashboard` | 대시보드 통계 조회 | ✓ |
 | GET | `/calendar?from=&to=` | 기간 안의 학습·지원 일정·공고 마감일 조회 (최대 400일) | ✓ |
 | GET / POST | `/job-postings` | 채용 공고 목록 조회(`?q=&sort=recent\|deadline`) / 등록 | ✓ |
@@ -447,9 +466,10 @@ erDiagram
 | 400 | 요청 검증 실패 — 필수 필드 누락·타입 오류, 수정(PATCH) 요청에 허용되지 않은 필드 포함, 이력서 파일 형식 불일치 |
 | 401 | 인증 필요 / 토큰 만료 · 로그인 실패 (계정 없음·비밀번호 불일치 모두 동일 응답) |
 | 404 | 리소스 없음 (다른 사용자의 리소스도 404) |
-| 409 | 이메일·휴대폰 번호 중복, 이력서 동시 업로드 충돌, 공고로 만든 지원 내역 중복, 같은 공고의 적합도 분석 진행 중 |
+| 409 | 이메일·휴대폰 번호 중복, 이력서 동시 업로드 충돌, 공고로 만든 지원 내역 중복, 같은 공고의 적합도 분석·같은 이력서의 AI 분석 진행 중 |
+| 422 | 이력서에서 텍스트를 뽑을 수 없음 (DOC, 스캔 이미지 PDF, 암호·손상 파일) |
 | 429 | 요청 횟수 제한 (인증 API 15분 10회, AI API 1시간 20회) |
-| 502 | AI(Groq) 응답 실패·타임아웃, 적합도 분석 응답 형식 오류 |
+| 502 | AI(Groq) 응답 실패·타임아웃, 적합도·이력서 분석 응답 형식 오류, 이력서 파일(S3) 읽기 실패 |
 
 ---
 
@@ -615,6 +635,7 @@ httpOnly 쿠키는 JavaScript에서 접근 자체가 불가능하므로, 이력�
 그래서 평가 기준·출력 형식 같은 지시문은 `system` 메시지에만 두고, 공고와 지원자 정보는 `user` 메시지의 `<job_posting>`·`<candidate>` 태그 안에 데이터로만 넣습니다.
 입력에서 제어 문자와 같은 이름의 태그를 지워 태그 밖으로 빠져나갈 수 없게 하고, 응답은 JSON 모드로 받아 Zod 로 점수 범위·항목 개수·길이를 검증한 뒤에만 저장합니다.
 자기소개서·면접 질문 생성도 같은 방식으로, 지시문은 `system` 에 두고 지원 정보·프로필은 `<application>`·`<candidate>` 태그 안에 넣습니다 (지원자 정보 블록은 `promptContext.ts` 에서 공통으로 만듦).
+이력서 분석도 파일에서 뽑은 텍스트를 `<resume>` 태그 안의 데이터로만 다룹니다. 이력서(최대 6,000자)와 공고(최대 3,000자)를 함께 보내도 토큰 한도 안에 들어오도록 길이를 자릅니다.
 
 분석은 요청 안에서 끝내되(최대 약 50초, Nginx 60초 이내) `PENDING → COMPLETED / FAILED` 상태를 DB 에 남깁니다.
 같은 공고의 중복 요청은 공고 행을 `SELECT ... FOR UPDATE` 로 잠근 상태에서 진행 중 분석이 있는지 확인해 409 로 막고,
