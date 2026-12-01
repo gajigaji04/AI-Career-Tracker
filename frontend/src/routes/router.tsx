@@ -21,6 +21,7 @@ const ResumePage = lazy(() => import("../pages/ResumePage"));
 const CalendarPage = lazy(() => import("../pages/CalendarPage"));
 const JobPostingsPage = lazy(() => import("../pages/JobPostingsPage"));
 const JobPostingDetailPage = lazy(() => import("../pages/JobPostingDetailPage"));
+const ProfilePage = lazy(() => import("../pages/ProfilePage"));
 
 const PageFallback = () => (
   <div
@@ -83,6 +84,7 @@ export const router = createBrowserRouter([
           { path: "applications", element: withSuspense(<ApplicationsPage />) },
           { path: "ai", element: withSuspense(<AIPage />) },
           { path: "resumes", element: withSuspense(<ResumePage />) },
+          { path: "profile", element: withSuspense(<ProfilePage />) },
         ],
       },
     ],

@@ -94,13 +94,21 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
         </nav>
 
         <div className={styles.account}>
-          <span className={styles.avatar} aria-hidden="true">
-            {name?.charAt(0) ?? "?"}
-          </span>
-          <div className={styles.accountText}>
-            <span className={styles.accountName}>{name}</span>
-            {email && <span className={styles.accountEmail}>{email}</span>}
-          </div>
+          <NavLink
+            to="/app/profile"
+            onClick={onClose}
+            className={({ isActive }) => `${styles.accountLink} ${isActive ? styles.accountActive : ""}`}
+            aria-label="내 프로필"
+            title="내 프로필"
+          >
+            <span className={styles.avatar} aria-hidden="true">
+              {name?.charAt(0) ?? "?"}
+            </span>
+            <div className={styles.accountText}>
+              <span className={styles.accountName}>{name}</span>
+              {email && <span className={styles.accountEmail}>{email}</span>}
+            </div>
+          </NavLink>
           <button
             type="button"
             className={styles.logoutBtn}

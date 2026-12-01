@@ -120,3 +120,9 @@ export const getMe = async (req: AuthRequest, res: Response) => {
     data: user,
   });
 };
+
+export const updateMe = async (req: AuthRequest, res: Response) => {
+  const user = await authService.updateProfile(req.userId!, req.body);
+
+  res.status(200).json({ success: true, data: user });
+};

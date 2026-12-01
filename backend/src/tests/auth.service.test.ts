@@ -5,6 +5,8 @@ import {
   refreshAccessToken,
   revokeRefreshTokens,
   resetPassword,
+  getMe,
+  updateProfile,
 } from "../services/auth.service";
 
 // ─── 1. 모듈 Mock 선언 ────────────────────────────────────────────────────────
@@ -312,5 +314,95 @@ describe("AuthService", () => {
       );
       expect(mockPrismaUser.update).not.toHaveBeenCalled();
     });
+  });
+});
+
+// ── 프로필 조회·수정 ─────────────────────────────────────────────────────────
+describe("AuthService — 프로필", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const profile = {
+    id: fakeUser.id,
+    email: fakeUser.email,
+    name: fakeUser.name,
+    nickname: fakeUser.nickname,
+    jobTitle: "백엔드 개발자",
+    experienceLevel: "JUNIOR_DEVELOPER",
+    yearsOfExperience: 2,
+    interestedStack: ["Node.js"],
+    createdAt: new Date(),
+  };
+
+  it("getMe() 는 비밀번호·토큰 필드 없이 프로필 항목을 함께 조회해야 한다", async () => {
+    mockPrismaUser.findUnique.mockResolvedValue(profile as never);
+
+    const result = await getMe(fakeUser.id);
+
+    expect(result).toEqual(profile);
+    const select = mockPrismaUser.findUnique.mock.calls[0]?.[0]?.select as Record<string, boolean>;
+    expect(select).toMatchObject({
+      nickname: true,
+      jobTitle: true,
+      experienceLevel: true,
+      yearsOfExperience: true,
+      interestedStack: true,
+    });
+    expect(select).not.toHaveProperty("password");
+    expect(select).not.toHaveProperty("tokenVersion");
+    expect(select).not.toHaveProperty("phone");
+  });
+
+  it("updateProfile() 는 보낸 항목만 반영하고 null 로 선택 항목을 지울 수 있어야 한다", async () => {
+    mockPrismaUser.update.mockResolvedValue(profile as never);
+
+    const result = await updateProfile(fakeUser.id, {
+      nickname: "새닉네임",
+      jobTitle: null,
+      yearsOfExperience: null,
+    });
+
+    expect(result).toEqual(profile);
+    expect(mockPrismaUser.update).toHaveBeenCalledWith({
+      where: { id: fakeUser.id },
+      data: { nickname: "새닉네임", jobTitle: null, yearsOfExperience: null },
+      select: expect.objectContaining({ id: true, interestedStack: true }),
+    });
+  });
+
+  it("updateProfile() 는 허용 필드 외의 값이 섞여 들어와도 DB 에 넘기지 않아야 한다", async () => {
+    mockPrismaUser.update.mockResolvedValue(profile as never);
+
+    await updateProfile(fakeUser.id, {
+      name: "새이름",
+      email: "other@example.com",
+      password: "x",
+      tokenVersion: 99,
+    } as never);
+
+    expect(mockPrismaUser.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { name: "새이름" } }),
+    );
+  });
+
+  it("updateProfile() 대상 사용자가 없으면(P2025) 404 를 던져야 한다", async () => {
+    mockPrismaUser.update.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("Record not found", {
+        code: "P2025",
+        clientVersion: "test",
+      }),
+    );
+
+    await expect(updateProfile(fakeUser.id, { name: "새이름" })).rejects.toMatchObject({
+      statusCode: 404,
+      message: "사용자를 찾을 수 없습니다.",
+    });
+  });
+
+  it("updateProfile() 의 다른 DB 오류는 그대로 던져야 한다", async () => {
+    mockPrismaUser.update.mockRejectedValue(new Error("db down"));
+
+    await expect(updateProfile(fakeUser.id, { name: "새이름" })).rejects.toThrow("db down");
   });
 });

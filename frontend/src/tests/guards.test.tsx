@@ -14,7 +14,17 @@ vi.mock("../api/auth");
 
 const ME = {
   success: true as const,
-  data: { id: "u1", email: "demo@example.com", name: "김지원", createdAt: "2026-11-01T00:00:00.000Z" },
+  data: {
+    id: "u1",
+    email: "demo@example.com",
+    name: "김지원",
+    nickname: "지원",
+    jobTitle: null,
+    experienceLevel: null,
+    yearsOfExperience: null,
+    interestedStack: [],
+    createdAt: "2026-11-01T00:00:00.000Z",
+  },
 };
 
 const httpError = (status: number) => {

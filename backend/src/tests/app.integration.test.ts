@@ -313,6 +313,86 @@ describe("GET /auth/me — 인증 미들웨어", () => {
   });
 });
 
+describe("PATCH /auth/me — 프로필 수정", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const token = () => jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" });
+  const patchMe = (body: unknown) =>
+    request(app).patch("/auth/me").set("Cookie", [`accessToken=${token()}`]).send(body as object);
+
+  it("인증 쿠키가 없으면 401 이고 DB 를 건드리지 않는다", async () => {
+    const res = await request(app).patch("/auth/me").send({ nickname: "새닉네임" });
+
+    expect(res.status).toBe(401);
+    expect(mockUser.update).not.toHaveBeenCalled();
+  });
+
+  it("정제된 값으로 수정하고 수정된 내 정보를 반환한다", async () => {
+    mockUser.update.mockResolvedValue({
+      id: fakeUser.id,
+      email: fakeUser.email,
+      name: fakeUser.name,
+      nickname: "새닉네임",
+      jobTitle: null,
+      experienceLevel: "JUNIOR_DEVELOPER",
+      yearsOfExperience: 2,
+      interestedStack: ["React", "Node.js"],
+      createdAt: fakeUser.createdAt,
+    } as never);
+
+    const res = await patchMe({
+      nickname: "  새닉네임 ",
+      jobTitle: "   ",
+      experienceLevel: "JUNIOR_DEVELOPER",
+      yearsOfExperience: 2,
+      interestedStack: [" React", "react", "Node.js"],
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.nickname).toBe("새닉네임");
+    expect(mockUser.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: fakeUser.id },
+        data: {
+          nickname: "새닉네임",
+          jobTitle: null,
+          experienceLevel: "JUNIOR_DEVELOPER",
+          yearsOfExperience: 2,
+          interestedStack: ["React", "Node.js"],
+        },
+      }),
+    );
+  });
+
+  it.each([
+    ["이메일", { email: "other@example.com" }],
+    ["비밀번호", { password: "newpassword123" }],
+    ["전화번호", { phone: "01012345678" }],
+  ])("%s 처럼 수정할 수 없는 필드가 있으면 400 이다", async (_label, body) => {
+    const res = await patchMe({ nickname: "새닉네임", ...body });
+
+    expect(res.status).toBe(400);
+    expect(mockUser.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["빈 body", {}],
+    ["빈 이름", { name: "  " }],
+    ["알 수 없는 경력 단계", { experienceLevel: "CEO" }],
+    ["음수 경력 연수", { yearsOfExperience: -1 }],
+    ["소수 경력 연수", { yearsOfExperience: 1.5 }],
+    ["관심 스택 21개", { interestedStack: Array.from({ length: 21 }, (_, i) => `stack${i}`) }],
+    ["31자 기술 스택", { interestedStack: ["a".repeat(31)] }],
+  ])("%s 이면 400 이다", async (_label, body) => {
+    const res = await patchMe(body);
+
+    expect(res.status).toBe(400);
+    expect(mockUser.update).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /studies — 인증 + 검증 미들웨어가 실제로 체인되는지", () => {
   beforeEach(() => {
     vi.clearAllMocks();

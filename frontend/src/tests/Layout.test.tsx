@@ -68,6 +68,12 @@ describe("RootLayout - 공통 앱 레이아웃", () => {
     expect(screen.getByText("김")).toBeInTheDocument();
   });
 
+  it("계정 영역을 누르면 내 프로필로 이동한다", () => {
+    renderApp();
+
+    expect(screen.getByRole("link", { name: "내 프로필" })).toHaveAttribute("href", "/app/profile");
+  });
+
   it("모바일 메뉴: 열면 닫기 버튼으로 포커스가 가고, Esc 로 닫힌다", async () => {
     const user = userEvent.setup();
     renderApp();
