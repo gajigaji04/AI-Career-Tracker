@@ -2,6 +2,7 @@ import type { CalendarEvent, CalendarEventType } from "../../api/calendar";
 import type { BadgeTone } from "../common/Badge";
 import { formatMinutes } from "../../utils/format";
 import { toDateKey, toTimeLabel } from "../../utils/date";
+import { INTERVIEW_TYPE_LABEL, interviewRoundLabel } from "../../constants/application";
 import type { DateKey } from "../../utils/date";
 
 /** 일정 종류별 표시 이름·색 (색은 모듈 CSS 의 tone 클래스와 Badge tone 에 같이 쓴다) */
@@ -22,8 +23,16 @@ export const EVENT_TYPE_ORDER: CalendarEventType[] = ["DEADLINE", "JOB_POSTING_D
 export const eventTitle = (event: CalendarEvent) =>
   event.type === "STUDY" ? event.title : event.companyName;
 
-export const eventDetail = (event: CalendarEvent) =>
-  event.type === "STUDY" ? `${event.category} · ${formatMinutes(event.studyTime)}` : event.position;
+export const eventDetail = (event: CalendarEvent) => {
+  if (event.type === "STUDY") return `${event.category} · ${formatMinutes(event.studyTime)}`;
+  if (event.type === "INTERVIEW") {
+    // "프론트엔드 개발자 · 2차 면접 · 대면 · 판교 오피스"
+    return [event.position, interviewRoundLabel(event.round), INTERVIEW_TYPE_LABEL[event.interviewType], event.location]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  return event.position;
+};
 
 /** 시각이 의미 있는 일정(면접)만 시각을 보여 준다. 나머지는 날짜 단위 */
 export const eventTimeLabel = (event: CalendarEvent) =>
@@ -32,19 +41,21 @@ export const eventTimeLabel = (event: CalendarEvent) =>
 export const eventLink = (event: CalendarEvent) => {
   if (event.type === "STUDY") return "/app/studies";
   if (event.type === "JOB_POSTING_DEADLINE") return `/app/job-postings/${event.jobPostingId}`;
-  return "/app/applications";
+  return `/app/applications/${event.applicationId}`;
 };
 
 /** 일정 링크가 가리키는 화면 이름 */
 export const eventLinkLabel = (event: CalendarEvent) => {
   if (event.type === "STUDY") return "학습 기록";
   if (event.type === "JOB_POSTING_DEADLINE") return "채용 공고";
-  return "지원 현황";
+  return "지원 내역";
 };
 
 const eventSourceId = (event: CalendarEvent) => {
   if (event.type === "STUDY") return event.studyId;
   if (event.type === "JOB_POSTING_DEADLINE") return event.jobPostingId;
+  // 한 지원 내역에 면접이 여러 건이므로 면접 ID 로 구분
+  if (event.type === "INTERVIEW") return event.interviewId;
   return event.applicationId;
 };
 

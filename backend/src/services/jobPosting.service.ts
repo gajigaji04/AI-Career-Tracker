@@ -182,10 +182,10 @@ export const createApplicationFromJobPosting = async (id: string, userId: string
         status: "APPLIED",
         appliedAt: new Date(),
         deadlineAt: posting.deadlineAt,
-        interviewAt: null,
         memo: null,
         jobPostingId: posting.id,
         userId,
+        statusHistories: { create: { fromStatus: null, toStatus: "APPLIED" } },
       },
     });
   });

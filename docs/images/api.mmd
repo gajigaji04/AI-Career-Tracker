@@ -15,6 +15,7 @@ graph LR
     subgraph Resumes["Resumes /resumes"]
         R1["GET · POST(multipart) /"]
         R2["DELETE /:id"]
+        R3["GET · POST /:id/analyses (AI)"]
     end
 
     subgraph Calendar["Calendar /calendar"]
@@ -31,6 +32,9 @@ graph LR
     subgraph Applications["Applications /applications"]
         D1["GET · POST /"]
         D2["GET · PATCH · DELETE /:id"]
+        D3["GET /:id/history"]
+        D4["GET · POST /:id/interviews"]
+        D5["PATCH · DELETE /:id/interviews/:interviewId"]
     end
 
     subgraph Projects["Projects /projects"]
@@ -45,7 +49,7 @@ graph LR
 
     subgraph Auth["Auth /auth"]
         A1["POST /register · /login · /refresh · /logout"]
-        A2["GET /me"]
+        A2["GET · PATCH /me"]
         A3["POST /forgot-password · /reset-password"]
         A4["POST /find-email/request · /find-email/verify"]
     end

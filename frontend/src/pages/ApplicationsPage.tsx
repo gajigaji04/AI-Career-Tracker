@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   useApplication,
   useCreateApplication,
@@ -119,7 +120,11 @@ export default function ApplicationsPage() {
         <tbody>
           {filtered.map((app) => (
             <tr key={app.id}>
-              <td className={styles.company}>{app.companyName}</td>
+              <td className={styles.company}>
+                <Link to={`/app/applications/${app.id}`} className={styles.detailLink}>
+                  {app.companyName}
+                </Link>
+              </td>
               <td>{app.position}</td>
               <td>
                 <Badge status={app.status} />
@@ -307,7 +312,6 @@ export default function ApplicationsPage() {
                 ...formData,
                 // 새로 만들 때 폼은 비운 날짜를 undefined 로 준다 (null 은 수정 때만)
                 deadlineAt: formData.deadlineAt ?? undefined,
-                interviewAt: formData.interviewAt ?? undefined,
                 appliedAt: new Date().toISOString(),
               },
               { onSuccess: () => setIsAddOpen(false) },
@@ -346,7 +350,6 @@ export default function ApplicationsPage() {
               position: editingApp.position,
               status: editingApp.status,
               deadlineAt: editingApp.deadlineAt,
-              interviewAt: editingApp.interviewAt,
               memo: editingApp.memo ?? undefined,
             }}
             onSubmit={(formData) => {

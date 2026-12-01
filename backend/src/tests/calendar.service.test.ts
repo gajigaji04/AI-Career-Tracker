@@ -4,6 +4,7 @@ vi.mock("../prisma/prisma", () => ({
   prisma: {
     study: { findMany: vi.fn() },
     application: { findMany: vi.fn() },
+    interview: { findMany: vi.fn() },
     jobPosting: { findMany: vi.fn() },
   },
 }));
@@ -14,6 +15,7 @@ import { calendarQuerySchema } from "../validations/calendar.validation";
 
 const mockStudy = vi.mocked(prisma.study);
 const mockApplication = vi.mocked(prisma.application);
+const mockInterview = vi.mocked(prisma.interview);
 const mockJobPosting = vi.mocked(prisma.jobPosting);
 
 const USER_ID = "user-1";
@@ -28,7 +30,16 @@ const application = (overrides: Record<string, unknown>) => ({
   status: "INTERVIEW",
   appliedAt: new Date("2026-11-03T00:00:00.000Z"),
   deadlineAt: null,
-  interviewAt: null,
+  ...overrides,
+});
+
+const interview = (overrides: Record<string, unknown>) => ({
+  id: "interview-1",
+  round: 1,
+  type: "ONLINE",
+  scheduledAt: new Date("2026-11-21T05:00:00.000Z"),
+  location: null,
+  application: { id: "app-1", companyName: "카카오", position: "프론트엔드 개발자", status: "INTERVIEW" },
   ...overrides,
 });
 
@@ -37,10 +48,11 @@ describe("getCalendarEvents()", () => {
     vi.clearAllMocks();
     mockStudy.findMany.mockResolvedValue([] as never);
     mockApplication.findMany.mockResolvedValue([] as never);
+    mockInterview.findMany.mockResolvedValue([] as never);
     mockJobPosting.findMany.mockResolvedValue([] as never);
   });
 
-  it("본인 데이터만, 기간 [from, to) 안의 학습일·지원일·마감일·면접일로 조회한다", async () => {
+  it("본인 데이터만, 기간 [from, to) 안의 학습일·지원일·마감일·면접 일정으로 조회한다", async () => {
     await getCalendarEvents(USER_ID, FROM, TO);
 
     const range = { gte: FROM, lt: TO };
@@ -52,8 +64,14 @@ describe("getCalendarEvents()", () => {
       expect.objectContaining({
         where: {
           userId: USER_ID,
-          OR: [{ appliedAt: range }, { deadlineAt: range }, { interviewAt: range }],
+          OR: [{ appliedAt: range }, { deadlineAt: range }],
         },
+      }),
+    );
+    // 면접은 지원 내역 소유자 조건으로 조회한다
+    expect(mockInterview.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { scheduledAt: range, application: { userId: USER_ID } },
       }),
     );
   });
@@ -69,11 +87,9 @@ describe("getCalendarEvents()", () => {
       },
     ] as never);
     mockApplication.findMany.mockResolvedValue([
-      application({
-        deadlineAt: new Date("2026-11-07T00:00:00.000Z"),
-        interviewAt: new Date("2026-11-21T05:00:00.000Z"),
-      }),
+      application({ deadlineAt: new Date("2026-11-07T00:00:00.000Z") }),
     ] as never);
+    mockInterview.findMany.mockResolvedValue([interview({ location: "판교 오피스" })] as never);
 
     const events = await getCalendarEvents(USER_ID, FROM, TO);
 
@@ -98,22 +114,39 @@ describe("getCalendarEvents()", () => {
       companyName: "카카오",
       position: "프론트엔드 개발자",
       status: "INTERVIEW",
+      interviewId: "interview-1",
+      round: 1,
+      interviewType: "ONLINE",
+      location: "판교 오피스",
     });
   });
 
   it("지원 내역의 날짜 중 기간 밖이거나 비어 있는 것은 일정으로 만들지 않는다", async () => {
     mockApplication.findMany.mockResolvedValue([
       application({
-        // 지원일은 10월 (기간 밖), 면접일만 기간 안
+        // 지원일은 10월 (기간 밖), 마감일만 기간 안
         appliedAt: new Date("2026-10-20T00:00:00.000Z"),
-        deadlineAt: null,
-        interviewAt: new Date("2026-11-05T01:00:00.000Z"),
+        deadlineAt: new Date("2026-11-05T01:00:00.000Z"),
       }),
     ] as never);
 
     const events = await getCalendarEvents(USER_ID, FROM, TO);
 
-    expect(events.map((e) => e.type)).toEqual(["INTERVIEW"]);
+    expect(events.map((e) => e.type)).toEqual(["DEADLINE"]);
+  });
+
+  it("한 지원 내역의 면접 일정이 여러 건이면 차수별로 각각 일정이 된다", async () => {
+    mockInterview.findMany.mockResolvedValue([
+      interview({ id: "i1", round: 1, scheduledAt: new Date("2026-11-05T01:00:00.000Z") }),
+      interview({ id: "i2", round: 2, type: "OFFLINE", scheduledAt: new Date("2026-11-12T06:00:00.000Z") }),
+    ] as never);
+
+    const events = await getCalendarEvents(USER_ID, FROM, TO);
+
+    expect(events.map((e) => (e.type === "INTERVIEW" ? [e.round, e.interviewType] : null))).toEqual([
+      [1, "ONLINE"],
+      [2, "OFFLINE"],
+    ]);
   });
 
   it("기간 경계: from 은 포함하고 to 는 제외한다", async () => {

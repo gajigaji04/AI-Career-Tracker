@@ -10,6 +10,7 @@ import {
   resetPasswordSchema,
   findEmailRequestSchema,
   findEmailVerifySchema,
+  updateProfileSchema,
 } from "../validations/auth.validation";
 
 const router = Router();
@@ -127,6 +128,67 @@ router.post("/logout", authController.logout);
  *         description: 인증 필요
  */
 router.get("/me", authenticate, authController.getMe);
+
+/**
+ * @swagger
+ * /auth/me:
+ *   patch:
+ *     summary: 내 프로필 수정
+ *     description: 보낸 항목만 수정합니다. 희망 직무·경력 단계·경력 연수는 null 로 지울 수 있습니다. 이메일·전화번호·비밀번호는 이 API 로 바꿀 수 없습니다 (알 수 없는 필드가 있으면 400).
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             minProperties: 1
+ *             additionalProperties: false
+ *             properties:
+ *               name:
+ *                 type: string
+ *                 maxLength: 50
+ *               nickname:
+ *                 type: string
+ *                 maxLength: 30
+ *               jobTitle:
+ *                 type: string
+ *                 nullable: true
+ *                 maxLength: 100
+ *                 description: 빈 문자열은 null 로 저장
+ *               experienceLevel:
+ *                 type: string
+ *                 nullable: true
+ *                 enum: [STUDENT, JOB_SEEKER, NEW_DEVELOPER, JUNIOR_DEVELOPER, EXPERIENCED_DEVELOPER]
+ *               yearsOfExperience:
+ *                 type: integer
+ *                 nullable: true
+ *                 minimum: 0
+ *                 maximum: 60
+ *               interestedStack:
+ *                 type: array
+ *                 maxItems: 20
+ *                 description: 각 30자 이하, 대소문자만 다른 중복은 하나만 저장
+ *                 items:
+ *                   type: string
+ *           example:
+ *             jobTitle: 백엔드 개발자
+ *             experienceLevel: JUNIOR_DEVELOPER
+ *             yearsOfExperience: 2
+ *             interestedStack: [Node.js, TypeScript, PostgreSQL]
+ *     responses:
+ *       200:
+ *         description: 수정된 내 정보 반환
+ *       400:
+ *         description: 입력값 오류 또는 수정할 수 없는 필드 포함
+ *       401:
+ *         description: 인증 필요
+ *       404:
+ *         description: 사용자를 찾을 수 없음
+ */
+router.patch("/me", authenticate, validate(updateProfileSchema), authController.updateMe);
 
 /**
  * @swagger

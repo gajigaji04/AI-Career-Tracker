@@ -96,8 +96,12 @@ export default function JobPostingDetailPage() {
               actions={
                 <div className={styles.actions}>
                   {posting.applicationId ? (
-                    <Button variant="secondary" icon="briefcase" onClick={() => navigate("/app/applications")}>
-                      지원 현황에서 보기
+                    <Button
+                      variant="secondary"
+                      icon="briefcase"
+                      onClick={() => navigate(`/app/applications/${posting.applicationId}`)}
+                    >
+                      지원 내역 보기
                     </Button>
                   ) : (
                     <Button

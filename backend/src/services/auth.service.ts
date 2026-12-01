@@ -8,6 +8,7 @@ import { logger } from "../config/logger";
 import { sendSms } from "./sms.service";
 import { Prisma } from "@prisma/client";
 import type { ExperienceLevel } from "@prisma/client";
+import type { UpdateProfileDto } from "../validations/auth.validation";
 
 const getResendClient = () => new Resend(process.env.RESEND_API_KEY);
 
@@ -284,16 +285,49 @@ const isSameCode = (expected: string, actual: string) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
+// 내 정보 응답에 포함하는 필드 (비밀번호·전화번호·토큰 관련 필드는 제외)
+const ME_SELECT = {
+  id: true,
+  email: true,
+  name: true,
+  nickname: true,
+  jobTitle: true,
+  experienceLevel: true,
+  yearsOfExperience: true,
+  interestedStack: true,
+  createdAt: true,
+} as const;
+
 export const getMe = async (userId: string) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      createdAt: true,
-    },
+    select: ME_SELECT,
   });
 
   return user;
+};
+
+/** 프로필 수정. 검증된 값 중 허용 필드만 골라 반영한다 (보내지 않은 항목은 그대로) */
+export const updateProfile = async (userId: string, dto: UpdateProfileDto) => {
+  const data: Prisma.UserUpdateInput = {};
+  if (dto.name !== undefined) data.name = dto.name;
+  if (dto.nickname !== undefined) data.nickname = dto.nickname;
+  if (dto.jobTitle !== undefined) data.jobTitle = dto.jobTitle;
+  if (dto.experienceLevel !== undefined) data.experienceLevel = dto.experienceLevel;
+  if (dto.yearsOfExperience !== undefined) data.yearsOfExperience = dto.yearsOfExperience;
+  if (dto.interestedStack !== undefined) data.interestedStack = dto.interestedStack;
+
+  try {
+    return await prisma.user.update({
+      where: { id: userId },
+      data,
+      select: ME_SELECT,
+    });
+  } catch (error) {
+    // 토큰 발급 뒤 계정이 삭제된 경우
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      throw new AppError("사용자를 찾을 수 없습니다.", 404);
+    }
+    throw error;
+  }
 };

@@ -11,6 +11,7 @@ import PageState from "../components/common/PageState";
 import Spinner from "../components/common/Spinner";
 import Table from "../components/common/Table";
 import type { Resume } from "../api/resume";
+import ResumeAnalysisPanel from "../components/resumes/ResumeAnalysisPanel";
 import styles from "./ResumePage.module.css";
 
 export default function ResumePage() {
@@ -41,7 +42,7 @@ export default function ResumePage() {
     <div className={styles.page}>
       <PageHeader
         title="이력서"
-        description="이력서 파일을 올리면 버전이 자동으로 매겨져 이전 버전과 함께 보관됩니다."
+        description="이력서 파일을 올리면 버전이 자동으로 매겨져 보관되고, AI 로 강점·보완점을 분석할 수 있습니다."
         actions={
           <Button icon="upload" onClick={openFilePicker} loading={uploadResume.isPending}>
             이력서 업로드
@@ -174,6 +175,8 @@ export default function ResumePage() {
             </Table>
           )}
         </Card>
+
+        {resumes.length > 0 && <ResumeAnalysisPanel resumes={resumes} />}
       </PageState>
 
       <ConfirmDialog
@@ -185,7 +188,7 @@ export default function ResumePage() {
               <strong>
                 v{deletingResume.version} {deletingResume.fileName}
               </strong>{" "}
-              파일을 삭제할까요?
+              파일을 삭제할까요? 이 이력서의 AI 분석 기록도 함께 삭제됩니다.
             </>
           )
         }

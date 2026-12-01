@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import Button from "../common/Button";
 import Icon from "../common/Icon";
 import { formatDate } from "../../constants/application";
@@ -17,7 +18,11 @@ export default function ApplicationCard({ application, onEdit, onDelete }: Appli
   return (
     <article className={styles.card}>
       <div className={styles.body}>
-        <h3 className={styles.company}>{application.companyName}</h3>
+        <h3 className={styles.company}>
+          <Link to={`/app/applications/${application.id}`} className={styles.detailLink}>
+            {application.companyName}
+          </Link>
+        </h3>
         <p className={styles.position}>{application.position}</p>
         {application.memo && <p className={styles.memo}>{application.memo}</p>}
       </div>

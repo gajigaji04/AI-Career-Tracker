@@ -289,10 +289,11 @@ describe("JobPostingService", () => {
           status: "APPLIED",
           appliedAt: NOW,
           deadlineAt: fakePosting.deadlineAt,
-          interviewAt: null,
           memo: null,
           jobPostingId: POSTING_ID,
           userId: USER_ID,
+          // 공고로 만든 지원 내역도 최초 단계를 변경 기록에 남긴다
+          statusHistories: { create: { fromStatus: null, toStatus: "APPLIED" } },
         },
       });
     });

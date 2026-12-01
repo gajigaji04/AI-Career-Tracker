@@ -9,6 +9,27 @@ export type Resume = {
   createdAt: string;
 };
 
+export type ResumeAnalysisStatus = "PENDING" | "COMPLETED" | "FAILED";
+
+/** 이력서 AI 분석 (GET·POST /resumes/:id/analyses) */
+export type ResumeAnalysis = {
+  id: string;
+  resumeId: string;
+  status: ResumeAnalysisStatus;
+  /** 완료 시에만 값이 있다 */
+  summary: string | null;
+  strengths: string[];
+  improvements: string[];
+  suggestions: string[];
+  /** 실패 사유 (화면에 그대로 보여 준다) */
+  errorMessage: string | null;
+  /** 기준 공고 (삭제되면 null) */
+  jobPostingId: string | null;
+  jobPosting: { id: string; companyName: string; position: string } | null;
+  createdAt: string;
+  completedAt: string | null;
+};
+
 export const getResumes = async () => {
   const res = await api.get<ApiResponse<Resume[]>>("/resumes");
   return res.data;
@@ -25,5 +46,19 @@ export const uploadResume = async (file: File) => {
 
 export const deleteResume = async (id: string) => {
   const res = await api.delete<ApiMessage>(`/resumes/${id}`);
+  return res.data;
+};
+
+export const getResumeAnalyses = async (resumeId: string) => {
+  const res = await api.get<ApiResponse<ResumeAnalysis[]>>(`/resumes/${resumeId}/analyses`);
+  return res.data;
+};
+
+/** 분석 실행. jobPostingId 를 주면 그 공고 기준으로 분석한다 */
+export const analyzeResume = async ({ resumeId, jobPostingId }: { resumeId: string; jobPostingId?: string }) => {
+  const res = await api.post<ApiResponse<ResumeAnalysis>>(
+    `/resumes/${resumeId}/analyses`,
+    jobPostingId ? { jobPostingId } : {},
+  );
   return res.data;
 };

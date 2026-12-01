@@ -16,7 +16,8 @@
 | POST | /auth/login | 로그인, 토큰 쿠키 발급 (실패 시 계정 존재 여부와 무관하게 401) | ✗ | 15분 10회 |
 | POST | /auth/refresh | Access Token 재발급 (Refresh Token 쿠키) | ✗ | |
 | POST | /auth/logout | 로그아웃, 기존 Refresh Token 전부 무효화 | ✗ | |
-| GET | /auth/me | 내 정보 | ✓ | |
+| GET | /auth/me | 내 정보 (프로필 포함) | ✓ | |
+| PATCH | /auth/me | 프로필 수정 — 이름·닉네임·희망 직무·경력 단계·경력 연수·관심 스택만 (보낸 항목만 반영, 선택 항목은 `null` 로 삭제, 그 외 필드는 400) | ✓ | |
 | POST | /auth/forgot-password | 비밀번호 재설정 메일 발송 (등록 여부와 무관하게 동일 응답) | ✗ | 15분 10회 |
 | POST | /auth/reset-password | 토큰으로 비밀번호 재설정, 기존 Refresh Token 무효화 | ✗ | |
 | POST | /auth/find-email/request | 휴대폰 인증번호 발송 (등록 여부와 무관하게 동일 응답) | ✗ | 15분 10회 |
@@ -48,11 +49,20 @@
 | --- | --- | --- |
 | GET | /applications | 목록 |
 | GET | /applications/:id | 단건 조회 |
-| POST | /applications | 생성 (status: APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED · 선택: appliedAt, deadlineAt, interviewAt, memo) |
-| PATCH | /applications/:id | 부분 수정 (허용 필드: companyName, position, status, deadlineAt, interviewAt, memo · 날짜를 `null` 로 보내면 지움 · appliedAt 은 수정 불가) |
-| DELETE | /applications/:id | 삭제 (연결된 AI 분석도 함께 삭제) |
+| POST | /applications | 생성 (status: APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED · 선택: appliedAt, deadlineAt, memo). 최초 단계를 단계 변경 기록의 첫 행(fromStatus = null)으로 저장 |
+| PATCH | /applications/:id | 부분 수정 (허용 필드: companyName, position, status, statusMemo, deadlineAt, memo · 날짜를 `null` 로 보내면 지움 · appliedAt 은 수정 불가). 단계가 실제로 바뀌면 같은 트랜잭션에서 변경 기록 추가 (같은 단계면 기록 없음, statusMemo 는 기록에만 저장) |
+| DELETE | /applications/:id | 삭제 (AI 분석·단계 변경 기록·면접 일정도 함께 삭제) |
+| GET | /applications/:id/history | 단계 변경 기록 (오래된 순: fromStatus, toStatus, memo, changedAt) |
+| GET | /applications/:id/interviews | 면접 일정 목록 (일시순) |
+| POST | /applications/:id/interviews | 면접 일정 추가 (round 1~20, type: ONLINE·OFFLINE·PHONE·OTHER, scheduledAt · 선택: location 200자, memo 1000자) |
+| PATCH | /applications/:id/interviews/:interviewId | 면접 일정 부분 수정 (location·memo 는 `null` 로 지움, 그 외 필드는 400) |
+| DELETE | /applications/:id/interviews/:interviewId | 면접 일정 삭제 |
 
-날짜 필드(appliedAt·deadlineAt·interviewAt, 학습 기록 studyDate)는 `"2026-11-30"` 또는 시간대를 포함한 ISO 8601(`"2026-12-03T14:00:00+09:00"`)을 받습니다. 해석할 수 없는 값은 400 입니다.
+- 단계를 동시에 바꿔도 기록의 "이전 단계"가 어긋나지 않도록 지원 내역 행을 `SELECT ... FOR UPDATE` 로 잠근 뒤 현재 단계를 읽습니다.
+- 면접 일정은 지원 내역 소유자만 조회·수정할 수 있습니다 (다른 사용자의 지원 내역·면접은 404).
+- 2026-12-01 마이그레이션에서 기존 `Application.interviewAt` 값은 1차 면접(type `OTHER`)으로 옮기고 컬럼을 삭제했습니다. 이제 `interviewAt` 을 보내면 생성은 무시, 수정은 400 입니다.
+
+날짜 필드(appliedAt·deadlineAt·scheduledAt, 학습 기록 studyDate)는 `"2026-11-30"` 또는 시간대를 포함한 ISO 8601(`"2026-12-03T14:00:00+09:00"`)을 받습니다. 해석할 수 없는 값은 400 입니다.
 
 ## Calendar
 
@@ -65,10 +75,11 @@
 | type | 날짜 | 포함 필드 |
 | --- | --- | --- |
 | `STUDY` | 학습 기록의 studyDate | studyId, title, category, studyTime(분) |
-| `APPLIED` · `DEADLINE` · `INTERVIEW` | 지원 내역의 appliedAt · deadlineAt · interviewAt | applicationId, companyName, position, status |
+| `APPLIED` · `DEADLINE` | 지원 내역의 appliedAt · deadlineAt | applicationId, companyName, position, status |
+| `INTERVIEW` | 면접 일정의 scheduledAt (면접마다 하나) | applicationId, companyName, position, status, interviewId, round, interviewType, location |
 | `JOB_POSTING_DEADLINE` | 채용 공고의 deadlineAt (지원 내역이 연결되지 않은 공고만) | jobPostingId, companyName, position |
 
-지원 내역 하나에서 지원일·마감일·면접일이 각각 기간 안에 있으면 일정이 여러 개 나옵니다.
+지원 내역 하나에서 지원일·마감일·면접 일정이 각각 기간 안에 있으면 일정이 여러 개 나옵니다.
 공고로 지원 내역을 만들면 마감일이 지원 내역에 복사되므로, 그 공고의 마감은 `JOB_POSTING_DEADLINE` 대신 지원 내역의 `DEADLINE` 으로만 나옵니다 (중복 표시 방지).
 
 ## Job Posting
@@ -94,7 +105,16 @@
 | --- | --- | --- |
 | GET | /resumes | 목록 (다운로드 URL 은 5분짜리 서명 URL) |
 | POST | /resumes | 업로드 (`multipart/form-data`, 필드명 `file`, PDF/DOC/DOCX, 10MB, 파일 시그니처 검증) |
-| DELETE | /resumes/:id | 삭제 (S3 객체 포함) |
+| DELETE | /resumes/:id | 삭제 (S3 객체·AI 분석 기록 포함) |
+| GET | /resumes/:id/analyses | AI 분석 기록 (최신순 10건, 기준 공고 `jobPosting` 포함). 2분 넘게 PENDING 인 기록은 FAILED 로 정리 |
+| POST | /resumes/:id/analyses | AI 분석 실행 (body 선택: `jobPostingId` — 본인 공고만). 요청 제한 1시간 20회 |
+
+이력서 분석 응답·상태:
+
+- 저장된 파일을 S3 에서 읽어 PDF(unpdf)·DOCX(mammoth) 텍스트를 뽑고, 최대 6,000자를 `<resume>` 데이터로 보냅니다. 공고를 고르면 공고 본문 최대 3,000자를 함께 보냅니다.
+- 결과: `summary`(총평), `strengths`, `improvements`, `suggestions` (각 최대 6개). JSON 모드 응답을 Zod 로 검증한 뒤에만 저장합니다.
+- 같은 이력서에 진행 중인 분석이 있으면 409 (이력서 행 `FOR UPDATE` 잠금 후 확인).
+- 실패해도 FAILED 기록과 사유(`errorMessage`)가 남습니다: 텍스트를 뽑을 수 없는 파일(DOC, 스캔 이미지 PDF, 암호·손상 파일)은 422, 파일 읽기·AI 응답 실패는 502.
 
 ## AI
 
@@ -103,6 +123,9 @@
 | POST | /ai/cover-letter | 자기소개서 초안 생성 (`applicationId`) | 1시간 20회 |
 | POST | /ai/interview-questions | 예상 면접 질문 생성 (`applicationId`) | 1시간 20회 |
 | GET | /ai/analyses/:applicationId | 지원 건별 생성 이력 | |
+
+- 자기소개서·면접 질문은 프로필(희망 직무·경력 수준·관심 기술 스택)과 최근 프로젝트·학습 기록 5건씩을 반영합니다. 프로필이 비어 있으면 "미입력"으로 보냅니다.
+- 지시문은 `system` 메시지, 지원 정보·지원자 정보는 `user` 메시지의 `<application>`·`<candidate>` 태그 안에 넣습니다.
 
 ## 기타
 

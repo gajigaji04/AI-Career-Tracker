@@ -20,27 +20,17 @@ describe("ApplicationForm - 공고 마감일·면접 일시", () => {
       position: "FE",
       status: "APPLIED",
       deadlineAt: "2026-12-01",
-      interviewAt: undefined,
       memo: undefined,
     });
   });
 
-  it("면접 일시는 한국 시각으로 해석되도록 시간대를 붙여 보낸다", async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    render(<ApplicationForm onSubmit={onSubmit} />);
+  it("면접 일시 입력칸은 없다 (면접은 상세 화면에서 차수별로 관리)", () => {
+    render(<ApplicationForm onSubmit={vi.fn()} />);
 
-    await user.type(screen.getByLabelText("회사명"), "카카오");
-    await user.type(screen.getByLabelText("포지션"), "FE");
-    await user.type(screen.getByLabelText(/면접 일시/), "2026-12-03T14:00");
-    await user.click(screen.getByRole("button", { name: "추가" }));
-
-    expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ interviewAt: "2026-12-03T14:00:00+09:00", deadlineAt: undefined }),
-    );
+    expect(screen.queryByLabelText(/면접 일시/)).not.toBeInTheDocument();
   });
 
-  it("수정: 서버 값을 한국 날짜·시각으로 채우고, 지운 날짜는 null 로 보낸다", async () => {
+  it("수정: 서버 값을 한국 날짜로 채우고, 지운 날짜는 null 로 보낸다", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
     render(
@@ -51,20 +41,46 @@ describe("ApplicationForm - 공고 마감일·면접 일시", () => {
           position: "FE",
           status: "INTERVIEW",
           deadlineAt: "2026-11-30T00:00:00.000Z",
-          interviewAt: "2026-12-03T05:00:00.000Z",
         }}
       />,
     );
 
     expect(screen.getByLabelText(/공고 마감일/)).toHaveValue("2026-11-30");
-    expect(screen.getByLabelText(/면접 일시/)).toHaveValue("2026-12-03T14:00");
 
     await user.clear(screen.getByLabelText(/공고 마감일/));
     await user.click(screen.getByRole("button", { name: "저장" }));
 
-    expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ deadlineAt: null, interviewAt: "2026-12-03T14:00:00+09:00" }),
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ deadlineAt: null }));
+    expect(onSubmit.mock.calls[0]?.[0]).not.toHaveProperty("statusMemo");
+  });
+
+  it("수정: 단계를 바꿀 때만 단계 변경 메모 칸이 나오고, 입력하면 함께 보낸다", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(
+      <ApplicationForm
+        onSubmit={onSubmit}
+        initialData={{ companyName: "카카오", position: "FE", status: "APPLIED" }}
+      />,
     );
+
+    expect(screen.queryByLabelText(/단계 변경 메모/)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("전형 단계"), "DOCUMENT_PASS");
+    await user.type(screen.getByLabelText(/단계 변경 메모/), "서류 합격 메일");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "DOCUMENT_PASS", statusMemo: "서류 합격 메일" }),
+    );
+  });
+
+  it("새로 추가할 때는 단계 변경 메모 칸이 없다", async () => {
+    const user = userEvent.setup();
+    render(<ApplicationForm onSubmit={vi.fn()} />);
+
+    await user.selectOptions(screen.getByLabelText("전형 단계"), "INTERVIEW");
+
+    expect(screen.queryByLabelText(/단계 변경 메모/)).not.toBeInTheDocument();
   });
 });
 

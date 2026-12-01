@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
+const { tx } = vi.hoisted(() => ({
+  tx: {
+    $queryRaw: vi.fn(),
+    application: { update: vi.fn() },
+    applicationStatusHistory: { create: vi.fn() },
+  },
+}));
+
 vi.mock("../prisma/prisma", () => ({
   prisma: {
     application: {
@@ -9,6 +17,8 @@ vi.mock("../prisma/prisma", () => ({
       update: vi.fn(),
       delete: vi.fn(),
     },
+    applicationStatusHistory: { findMany: vi.fn() },
+    $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
   },
 }));
 
@@ -20,9 +30,11 @@ import {
   getApplicationById,
   updateApplication,
   deleteApplication,
+  getStatusHistory,
 } from "../services/application.service";
 
 const mockApplication = vi.mocked(prisma.application);
+const mockHistory = vi.mocked(prisma.applicationStatusHistory);
 
 // ─── 공통 더미 데이터 ─────────────────────────────────────────────────────────
 const USER_ID = "user-id-123";
@@ -49,6 +61,10 @@ const createDto = {
   memo: "1차 서류 제출",
 };
 
+/** 행 잠금 결과: 내 지원 내역이고 현재 단계가 status */
+const lockReturns = (status: string | null) =>
+  tx.$queryRaw.mockResolvedValue(status ? [{ id: APPLICATION_ID, status }] : []);
+
 // ─── 테스트 ───────────────────────────────────────────────────────────────────
 describe("ApplicationService", () => {
   beforeEach(() => {
@@ -63,7 +79,7 @@ describe("ApplicationService", () => {
 
   // ── createApplication() ────────────────────────────────────────────────────
   describe("createApplication()", () => {
-    it("지원 내역을 생성하고 반환해야 한다", async () => {
+    it("지원 내역을 만들면서 최초 단계를 변경 기록의 첫 행으로 함께 저장해야 한다", async () => {
       mockApplication.create.mockResolvedValue(fakeApplication as never);
 
       const result = await createApplication(USER_ID, createDto);
@@ -76,55 +92,38 @@ describe("ApplicationService", () => {
           status: createDto.status,
           appliedAt: new Date(createDto.appliedAt),
           deadlineAt: null,
-          interviewAt: null,
           memo: createDto.memo,
           userId: USER_ID,
+          statusHistories: { create: { fromStatus: null, toStatus: "APPLIED" } },
         },
       });
     });
 
-    it("공고 마감일·면접 일시가 있으면 Date 로 저장해야 한다", async () => {
+    it("공고 마감일이 있으면 Date 로 저장해야 한다", async () => {
+      mockApplication.create.mockResolvedValue(fakeApplication as never);
+
+      await createApplication(USER_ID, { ...createDto, deadlineAt: "2026-07-10" });
+
+      expect(mockApplication.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ deadlineAt: new Date("2026-07-10") }),
+      });
+    });
+
+    it("appliedAt이 없으면 현재 시각, memo가 없으면 null로 저장해야 한다", async () => {
       mockApplication.create.mockResolvedValue(fakeApplication as never);
 
       await createApplication(USER_ID, {
-        ...createDto,
-        deadlineAt: "2026-07-10",
-        interviewAt: "2026-07-15T14:00:00+09:00",
+        companyName: createDto.companyName,
+        position: createDto.position,
+        status: "DOCUMENT_PASS",
       });
 
       expect(mockApplication.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          deadlineAt: new Date("2026-07-10"),
-          interviewAt: new Date("2026-07-15T05:00:00.000Z"),
+          appliedAt: NOW,
+          memo: null,
+          statusHistories: { create: { fromStatus: null, toStatus: "DOCUMENT_PASS" } },
         }),
-      });
-    });
-
-    it("appliedAt이 없으면 현재 시각으로 저장해야 한다", async () => {
-      mockApplication.create.mockResolvedValue(fakeApplication as never);
-
-      await createApplication(USER_ID, {
-        companyName: createDto.companyName,
-        position: createDto.position,
-        status: createDto.status,
-      });
-
-      expect(mockApplication.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({ appliedAt: NOW }),
-      });
-    });
-
-    it("memo가 없으면 null로 저장해야 한다", async () => {
-      mockApplication.create.mockResolvedValue(fakeApplication as never);
-
-      await createApplication(USER_ID, {
-        companyName: createDto.companyName,
-        position: createDto.position,
-        status: createDto.status,
-      });
-
-      expect(mockApplication.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({ memo: null }),
       });
     });
   });
@@ -177,75 +176,116 @@ describe("ApplicationService", () => {
 
   // ── updateApplication() ────────────────────────────────────────────────────
   describe("updateApplication()", () => {
-    const updateData = { status: "INTERVIEW" as const, memo: "면접 일정 확정" };
-    const updatedApplication = { ...fakeApplication, ...updateData };
+    const updatedApplication = { ...fakeApplication, status: "INTERVIEW" };
 
-    it("지원 내역을 수정하고 반환해야 한다", async () => {
-      // updateApplication 내부에서 getApplicationById → findFirst 먼저 호출됨
-      mockApplication.findFirst.mockResolvedValue(fakeApplication as never);
-      mockApplication.update.mockResolvedValue(updatedApplication as never);
+    beforeEach(() => {
+      tx.application.update.mockResolvedValue(updatedApplication);
+    });
 
-      const result = await updateApplication(
-        APPLICATION_ID,
-        USER_ID,
-        updateData,
-      );
+    it("단계가 바뀌면 이전·새 단계와 메모를 같은 트랜잭션에서 기록하고 수정해야 한다", async () => {
+      lockReturns("DOCUMENT_PASS");
+
+      const result = await updateApplication(APPLICATION_ID, USER_ID, {
+        status: "INTERVIEW",
+        statusMemo: "1차 면접 안내 받음",
+        memo: "면접 일정 확정",
+      });
 
       expect(result).toEqual(updatedApplication);
-      expect(mockApplication.update).toHaveBeenCalledWith({
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(tx.applicationStatusHistory.create).toHaveBeenCalledWith({
+        data: {
+          applicationId: APPLICATION_ID,
+          fromStatus: "DOCUMENT_PASS",
+          toStatus: "INTERVIEW",
+          memo: "1차 면접 안내 받음",
+        },
+      });
+      // 단계 메모는 지원 내역 컬럼이 아니므로 update 에는 넘기지 않는다
+      expect(tx.application.update).toHaveBeenCalledWith({
         where: { id: APPLICATION_ID },
-        data: updateData,
+        data: { status: "INTERVIEW", memo: "면접 일정 확정" },
       });
     });
 
-    it("허용되지 않은 필드(userId 등)가 섞여 와도 Prisma에는 허용 필드만 전달해야 한다", async () => {
-      mockApplication.findFirst.mockResolvedValue(fakeApplication as never);
-      mockApplication.update.mockResolvedValue(updatedApplication as never);
+    it("행 잠금은 id 와 userId 로 FOR UPDATE 조회한다", async () => {
+      lockReturns("APPLIED");
 
-      const tampered = { ...updateData, userId: "other-user" };
-      await updateApplication(APPLICATION_ID, USER_ID, tampered as typeof updateData);
+      await updateApplication(APPLICATION_ID, USER_ID, { status: "INTERVIEW" });
 
-      expect(mockApplication.update).toHaveBeenCalledWith({
-        where: { id: APPLICATION_ID },
-        data: updateData,
+      const [strings, ...values] = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      expect(strings.join("?")).toContain("FOR UPDATE");
+      expect(values).toEqual([APPLICATION_ID, USER_ID]);
+    });
+
+    it("단계 메모 없이 단계만 바뀌면 메모를 null 로 기록한다", async () => {
+      lockReturns("APPLIED");
+
+      await updateApplication(APPLICATION_ID, USER_ID, { status: "REJECTED" });
+
+      expect(tx.applicationStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ fromStatus: "APPLIED", toStatus: "REJECTED", memo: null }),
       });
     });
 
-    it("마감일·면접 일시는 값이면 Date 로 바꾸고, null 이면 지운다", async () => {
-      mockApplication.findFirst.mockResolvedValue(fakeApplication as never);
-      mockApplication.update.mockResolvedValue(updatedApplication as never);
+    it("같은 단계로 바꾸면 변경 기록을 만들지 않는다", async () => {
+      lockReturns("INTERVIEW");
 
-      await updateApplication(APPLICATION_ID, USER_ID, {
-        deadlineAt: "2026-07-20",
-        interviewAt: null,
-      });
+      await updateApplication(APPLICATION_ID, USER_ID, { status: "INTERVIEW", statusMemo: "중복" });
 
-      expect(mockApplication.update).toHaveBeenCalledWith({
-        where: { id: APPLICATION_ID },
-        data: { deadlineAt: new Date("2026-07-20"), interviewAt: null },
-      });
+      expect(tx.applicationStatusHistory.create).not.toHaveBeenCalled();
+      expect(tx.application.update).toHaveBeenCalledTimes(1);
     });
 
-    it("마감일·면접 일시를 보내지 않으면 기존 값을 건드리지 않는다", async () => {
-      mockApplication.findFirst.mockResolvedValue(fakeApplication as never);
-      mockApplication.update.mockResolvedValue(updatedApplication as never);
+    it("단계를 보내지 않으면 변경 기록을 만들지 않는다", async () => {
+      lockReturns("APPLIED");
 
       await updateApplication(APPLICATION_ID, USER_ID, { memo: "메모만 수정" });
 
-      expect(mockApplication.update).toHaveBeenCalledWith({
+      expect(tx.applicationStatusHistory.create).not.toHaveBeenCalled();
+      expect(tx.application.update).toHaveBeenCalledWith({
         where: { id: APPLICATION_ID },
         data: { memo: "메모만 수정" },
       });
     });
 
-    it("존재하지 않는 지원 내역이면 404 에러를 던지고 update는 호출하지 않아야 한다", async () => {
-      mockApplication.findFirst.mockResolvedValue(null);
+    it("허용되지 않은 필드(userId 등)가 섞여 와도 Prisma에는 허용 필드만 전달해야 한다", async () => {
+      lockReturns("APPLIED");
+
+      const tampered = { memo: "수정", userId: "other-user", interviewAt: "2026-07-01" };
+      await updateApplication(APPLICATION_ID, USER_ID, tampered as never);
+
+      expect(tx.application.update).toHaveBeenCalledWith({
+        where: { id: APPLICATION_ID },
+        data: { memo: "수정" },
+      });
+    });
+
+    it("마감일은 값이면 Date 로 바꾸고, null 이면 지운다", async () => {
+      lockReturns("APPLIED");
+
+      await updateApplication(APPLICATION_ID, USER_ID, { deadlineAt: "2026-07-20" });
+      await updateApplication(APPLICATION_ID, USER_ID, { deadlineAt: null });
+
+      expect(tx.application.update).toHaveBeenNthCalledWith(1, {
+        where: { id: APPLICATION_ID },
+        data: { deadlineAt: new Date("2026-07-20") },
+      });
+      expect(tx.application.update).toHaveBeenNthCalledWith(2, {
+        where: { id: APPLICATION_ID },
+        data: { deadlineAt: null },
+      });
+    });
+
+    it("없거나 남의 지원 내역이면(잠글 행이 없으면) 404 이고 기록·수정하지 않는다", async () => {
+      lockReturns(null);
 
       await expect(
-        updateApplication("not-exist-id", USER_ID, updateData),
-      ).rejects.toThrow("지원 내역을 찾을 수 없습니다.");
+        updateApplication("not-exist-id", USER_ID, { status: "INTERVIEW" }),
+      ).rejects.toMatchObject({ statusCode: 404, message: "지원 내역을 찾을 수 없습니다." });
 
-      expect(mockApplication.update).not.toHaveBeenCalled();
+      expect(tx.applicationStatusHistory.create).not.toHaveBeenCalled();
+      expect(tx.application.update).not.toHaveBeenCalled();
     });
   });
 
@@ -271,6 +311,31 @@ describe("ApplicationService", () => {
       ).rejects.toThrow("지원 내역을 찾을 수 없습니다.");
 
       expect(mockApplication.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── getStatusHistory() ─────────────────────────────────────────────────────
+  describe("getStatusHistory()", () => {
+    it("내 지원 내역의 단계 변경 기록을 오래된 순으로 반환해야 한다", async () => {
+      const history = [{ id: "h1", fromStatus: null, toStatus: "APPLIED" }];
+      mockApplication.findFirst.mockResolvedValue(fakeApplication as never);
+      mockHistory.findMany.mockResolvedValue(history as never);
+
+      await expect(getStatusHistory(APPLICATION_ID, USER_ID)).resolves.toEqual(history);
+      expect(mockApplication.findFirst).toHaveBeenCalledWith({
+        where: { id: APPLICATION_ID, userId: USER_ID },
+      });
+      expect(mockHistory.findMany).toHaveBeenCalledWith({
+        where: { applicationId: APPLICATION_ID },
+        orderBy: [{ changedAt: "asc" }, { id: "asc" }],
+      });
+    });
+
+    it("남의 지원 내역이면 404 이고 기록을 조회하지 않는다", async () => {
+      mockApplication.findFirst.mockResolvedValue(null);
+
+      await expect(getStatusHistory(APPLICATION_ID, "other-user")).rejects.toMatchObject({ statusCode: 404 });
+      expect(mockHistory.findMany).not.toHaveBeenCalled();
     });
   });
 });

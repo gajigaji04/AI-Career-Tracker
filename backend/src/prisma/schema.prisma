@@ -53,6 +53,7 @@ model User {
   aiAnalyses   AiAnalysis[]
   jobPostings    JobPosting[]
   jobFitAnalyses JobFitAnalysis[]
+  resumeAnalyses ResumeAnalysis[]
 }
 
 model Study {
@@ -119,9 +120,8 @@ model Application {
 
   appliedAt   DateTime
 
-  // 공고 마감일·면접 일시 (캘린더 표시용, 선택 입력)
+  // 공고 마감일 (캘린더 표시용, 선택 입력). 면접 일정은 Interview 테이블에 여러 건 저장
   deadlineAt  DateTime?
-  interviewAt DateTime?
 
   memo        String?
 
@@ -131,6 +131,8 @@ model Application {
   userId      String
   user        User         @relation(fields: [userId], references: [id])
   aiAnalyses  AiAnalysis[]
+  statusHistories ApplicationStatusHistory[]
+  interviews      Interview[]
 
   // 공고에서 만든 지원 내역이면 원본 공고와 연결 (공고 삭제 시 연결만 끊고 지원 내역은 남긴다)
   jobPostingId String?
@@ -147,6 +149,45 @@ enum ApplicationStatus {
   REJECTED
 }
 
+// 지원 내역의 단계 변경 기록. 생성 시 최초 단계(fromStatus = null)를 남기고, 단계가 바뀔 때마다 한 행씩 쌓는다
+model ApplicationStatusHistory {
+  id            String             @id @default(uuid())
+  applicationId String
+  // 지원 내역 삭제 시 기록도 함께 삭제
+  application   Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fromStatus    ApplicationStatus?
+  toStatus      ApplicationStatus
+  memo          String?
+  changedAt     DateTime           @default(now())
+
+  @@index([applicationId, changedAt])
+}
+
+enum InterviewType {
+  ONLINE
+  OFFLINE
+  PHONE
+  OTHER
+}
+
+// 면접 일정 (지원 내역 하나에 여러 건)
+model Interview {
+  id            String        @id @default(uuid())
+  applicationId String
+  application   Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  // 면접 차수 (1차, 2차 ...)
+  round         Int
+  type          InterviewType
+  scheduledAt   DateTime
+  location      String?
+  memo          String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([applicationId, scheduledAt])
+  @@index([scheduledAt])
+}
+
 model Resume {
   id         String   @id @default(uuid())
 
@@ -160,8 +201,45 @@ model Resume {
   userId     String
   user       User @relation(fields: [userId], references: [id])
 
+  analyses   ResumeAnalysis[]
+
   // 동시 업로드 시 같은 버전이 중복 생성되지 않도록 DB 레벨에서 보장
   @@unique([userId, version])
+}
+
+enum ResumeAnalysisStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+// 이력서 AI 분석 (요청마다 한 행). 공고를 고르면 그 공고 기준으로 분석한다
+model ResumeAnalysis {
+  id           String               @id @default(uuid())
+
+  status       ResumeAnalysisStatus @default(PENDING)
+  // 완료 시에만 값이 있다
+  summary      String?
+  strengths    String[]             @default([])
+  improvements String[]             @default([])
+  suggestions  String[]             @default([])
+  // 실패 시 사용자에게 보여줄 메시지 (외부 API·라이브러리 원문 오류는 저장하지 않는다)
+  errorMessage String?
+
+  createdAt    DateTime             @default(now())
+  completedAt  DateTime?
+
+  // 이력서 삭제 시 분석 기록도 함께 삭제
+  resumeId     String
+  resume       Resume               @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  // 기준 공고 (선택). 공고를 지워도 분석 기록은 남기고 연결만 끊는다
+  jobPostingId String?
+  jobPosting   JobPosting?          @relation(fields: [jobPostingId], references: [id], onDelete: SetNull)
+  userId       String
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([resumeId, createdAt])
+  @@index([jobPostingId])
 }
 
 // 사용자가 직접 등록한 관심 채용 공고
@@ -183,6 +261,7 @@ model JobPosting {
 
   applications Application[]
   fitAnalyses  JobFitAnalysis[]
+  resumeAnalyses ResumeAnalysis[]
 
   @@index([userId, createdAt])
   @@index([userId, deadlineAt])

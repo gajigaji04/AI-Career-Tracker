@@ -1,0 +1,62 @@
+.panel {
+  margin-top: var(--space-4);
+}
+
+/* 이력서 버전 · 기준 공고 · 실행 버튼 */
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.analyzeBtn {
+  white-space: nowrap;
+}
+
+.note {
+  margin: var(--space-2) 0 var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.summary {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--color-text-strong);
+  overflow-wrap: anywhere;
+}
+
+.basis {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.historyBasis {
+  overflow: hidden;
+  max-width: 220px;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .controls {
+    grid-template-columns: 1fr;
+  }
+
+  .historyBasis {
+    display: none;
+  }
+}

@@ -3,7 +3,7 @@
 ![ERD](./images/erd.png)
 
 > 기준: `backend/src/prisma/schema.prisma`. 테이블·컬럼 이름은 Prisma 기본값 그대로(PascalCase 테이블, camelCase 컬럼)입니다.
-> 모든 `id` 는 UUID, 모든 사용자 데이터는 `userId` 로 소유자를 가집니다.
+> 모든 `id` 는 UUID, 모든 사용자 데이터는 `userId` 로 소유자를 가집니다 (지원 내역에 딸린 단계 변경 기록·면접 일정은 지원 내역의 `userId` 로 확인).
 
 ## User
 
@@ -74,10 +74,47 @@
 | status | Enum | APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED |
 | appliedAt | DateTime | 지원일 |
 | deadlineAt | DateTime? | 공고 마감일 (캘린더 표시용, 선택) |
-| interviewAt | DateTime? | 면접 일시 (캘린더 표시용, 선택) |
 | memo | String? | 메모 |
 | jobPostingId | String? (FK → JobPosting, **ON DELETE SET NULL**) | 공고에서 만든 지원 내역이면 원본 공고 |
 | createdAt / updatedAt | DateTime | 생성일 / 수정일 |
+
+면접 일시는 `Interview` 테이블로 옮겼습니다 (2026-12-01, 기존 `interviewAt` 값은 1차 면접으로 이관 후 컬럼 삭제).
+
+---
+
+## ApplicationStatusHistory
+
+지원 내역 단계 변경 기록 (지원 내역 생성 시 첫 행, 단계가 바뀔 때마다 한 행)
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 기록 ID |
+| applicationId | String (FK → Application, **ON DELETE CASCADE**) | 지원 내역 |
+| fromStatus | Enum? | 이전 단계 (최초 기록이면 null) |
+| toStatus | Enum | 바뀐 단계 |
+| memo | String? | 단계 변경 메모 (500자 이하) |
+| changedAt | DateTime | 변경 시각 |
+
+인덱스: `(applicationId, changedAt)`. 마이그레이션 전부터 있던 지원 내역은 현재 단계를 첫 기록으로 넣었습니다 (changedAt = 마지막 수정 시각, 메모 "단계 기록 기능 도입 전 마지막 단계").
+
+---
+
+## Interview
+
+면접 일정 (지원 내역 하나에 여러 건)
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 면접 ID |
+| applicationId | String (FK → Application, **ON DELETE CASCADE**) | 지원 내역 |
+| round | Int | 면접 차수 (1~20) |
+| type | Enum | ONLINE, OFFLINE, PHONE, OTHER |
+| scheduledAt | DateTime | 면접 일시 |
+| location | String? | 장소 (200자 이하) |
+| memo | String? | 메모 (1000자 이하) |
+| createdAt / updatedAt | DateTime | 생성일 / 수정일 |
+
+인덱스: `(applicationId, scheduledAt)`, `(scheduledAt)` (캘린더 기간 조회)
 
 ---
 
@@ -132,6 +169,27 @@
 | createdAt | DateTime | 업로드일 |
 
 제약: `@@unique([userId, version])` — 동시 업로드로 같은 버전이 생기지 않도록 DB 에서 보장 (충돌 시 서버가 버전을 다시 계산해 재시도).
+
+---
+
+## ResumeAnalysis
+
+이력서 AI 분석 (요청마다 한 행, 최신 행을 결과로 표시)
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 분석 ID |
+| userId | String (FK → User, ON DELETE CASCADE) | 요청한 사용자 |
+| resumeId | String (FK → Resume, **ON DELETE CASCADE**) | 대상 이력서 (버전) |
+| jobPostingId | String? (FK → JobPosting, **ON DELETE SET NULL**) | 기준 공고 (선택) |
+| status | Enum | PENDING, COMPLETED, FAILED |
+| summary | String? | 총평 (완료 시) |
+| strengths / improvements / suggestions | String[] | 강점 / 보완이 필요한 부분 / 추천 수정 사항 |
+| errorMessage | String? | 실패 시 사용자에게 보여줄 사유 (라이브러리·외부 API 원문 오류는 저장하지 않음) |
+| createdAt | DateTime | 요청 시각 (2분 넘게 PENDING 이면 실패로 정리) |
+| completedAt | DateTime? | 완료·실패 시각 |
+
+인덱스: `(resumeId, createdAt)`, `(jobPostingId)`
 
 ---
 

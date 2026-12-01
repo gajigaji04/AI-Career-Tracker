@@ -6,6 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { register as registerUser } from "../api/auth";
 import type { ExperienceLevel } from "../types/auth";
+import { EXPERIENCE_LEVELS, JOB_TITLE_OPTIONS, PROFILE_STACK_MAX, YEARS_INPUT_LEVELS } from "../constants/profile";
 import AuthLayout from "../components/layouts/AuthLayout";
 import Button from "../components/common/Button";
 import Icon from "../components/common/Icon";
@@ -13,52 +14,8 @@ import Input from "../components/common/Input";
 import PasswordInput from "../components/common/PasswordInput";
 import SearchableCombobox from "../components/common/SearchableCombobox";
 import Select from "../components/common/Select";
+import StackPicker from "../components/common/StackPicker";
 import styles from "./RegisterPage.module.css";
-
-const EXPERIENCE_LEVELS: { value: ExperienceLevel; label: string }[] = [
-  { value: "STUDENT", label: "학생" },
-  { value: "JOB_SEEKER", label: "취준생" },
-  { value: "NEW_DEVELOPER", label: "신입 개발자" },
-  { value: "JUNIOR_DEVELOPER", label: "주니어 개발자" },
-  { value: "EXPERIENCED_DEVELOPER", label: "경력 개발자" },
-];
-
-const YEARS_INPUT_LEVELS: ExperienceLevel[] = ["JUNIOR_DEVELOPER", "EXPERIENCED_DEVELOPER"];
-
-const JOB_TITLE_OPTIONS = [
-  "프론트엔드 개발자",
-  "백엔드 개발자",
-  "풀스택 개발자",
-  "모바일 개발자 (iOS)",
-  "모바일 개발자 (Android)",
-  "데이터 엔지니어",
-  "데이터 사이언티스트",
-  "머신러닝/AI 엔지니어",
-  "DevOps 엔지니어",
-  "인프라/시스템 엔지니어",
-  "QA 엔지니어",
-  "보안 엔지니어",
-  "게임 개발자",
-  "임베디드 개발자",
-  "프로덕트 매니저",
-  "UI/UX 디자이너",
-];
-
-const STACK_OPTIONS = [
-  // Frontend
-  "React", "Vue", "Angular", "Svelte", "Next.js", "Nuxt.js", "TypeScript", "JavaScript",
-  // Backend
-  "Node.js", "Express", "NestJS", "Spring", "Spring Boot", "Django", "FastAPI", "Flask",
-  "Ruby on Rails", "Laravel", "ASP.NET",
-  // Languages
-  "Java", "Python", "Go", "Rust", "Kotlin", "Swift", "C++", "C#", "PHP", "Ruby",
-  // Database
-  "MySQL", "PostgreSQL", "MongoDB", "Redis", "Elasticsearch",
-  // DevOps/Infra
-  "Docker", "Kubernetes", "AWS", "GCP", "Azure", "Terraform", "GitHub Actions", "Jenkins",
-  // Mobile
-  "React Native", "Flutter", "Android", "iOS",
-];
 
 const registerSchema = z
   .object({
@@ -75,7 +32,7 @@ const registerSchema = z
     jobTitle: z.string().optional(),
     experienceLevel: z.string().optional(),
     yearsOfExperience: z.string().optional(),
-    interestedStack: z.array(z.string()).optional(),
+    interestedStack: z.array(z.string()).max(PROFILE_STACK_MAX).optional(),
   })
   .refine((data) => data.password === data.passwordConfirm, {
     message: "비밀번호가 일치하지 않습니다.",
@@ -116,35 +73,21 @@ const PASSWORD_GUIDES: { label: string; test: (pw: string) => boolean; required?
 export default function RegisterPage() {
   const navigate = useNavigate();
   const [submitError, setSubmitError] = useState("");
-  const [stackFilter, setStackFilter] = useState("");
 
   const {
     register,
     handleSubmit,
     control,
     watch,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
     defaultValues: { interestedStack: [] },
   });
 
-  const selectedStack = watch("interestedStack") ?? [];
   const password = watch("password") ?? "";
   const experienceLevel = watch("experienceLevel");
   const strength = getPasswordStrength(password);
-
-  const visibleStackOptions = stackFilter
-    ? STACK_OPTIONS.filter((s) => s.toLowerCase().includes(stackFilter.toLowerCase()))
-    : STACK_OPTIONS;
-
-  const toggleStack = (stack: string) => {
-    const next = selectedStack.includes(stack)
-      ? selectedStack.filter((s) => s !== stack)
-      : [...selectedStack, stack];
-    setValue("interestedStack", next);
-  };
 
   const onSubmit = async (values: RegisterFormValues) => {
     setSubmitError("");
@@ -342,57 +285,13 @@ export default function RegisterPage() {
               )}
             </div>
 
-            <div className={styles.field}>
-              <Input
-                label="관심 기술 스택"
-                icon="search"
-                placeholder="기술 스택 검색 (예: react)"
-                value={stackFilter}
-                onChange={(e) => setStackFilter(e.target.value)}
-              />
-
-              {selectedStack.length > 0 && (
-                <div className={styles.selected}>
-                  <span className={`${styles.selectedCount} num`}>{selectedStack.length}개 선택</span>
-                  <ul className={styles.selectedList}>
-                    {selectedStack.map((stack) => (
-                      <li key={stack}>
-                        <button
-                          type="button"
-                          className={styles.selectedChip}
-                          onClick={() => toggleStack(stack)}
-                          aria-label={`${stack} 선택 해제`}
-                        >
-                          {stack}
-                          <Icon name="close" size={12} strokeWidth={2.25} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+            <Controller
+              control={control}
+              name="interestedStack"
+              render={({ field }) => (
+                <StackPicker value={field.value ?? []} onChange={field.onChange} max={PROFILE_STACK_MAX} />
               )}
-
-              <div className={styles.chipGroup}>
-                {visibleStackOptions.map((stack) => {
-                  const active = selectedStack.includes(stack);
-                  return (
-                    <button
-                      key={stack}
-                      type="button"
-                      onClick={() => toggleStack(stack)}
-                      aria-pressed={active}
-                      className={`${styles.chip} ${active ? styles.chipActive : ""}`}
-                    >
-                      {active && <Icon name="check" size={12} strokeWidth={2.5} />}
-                      {stack}
-                    </button>
-                  );
-                })}
-                {visibleStackOptions.length === 0 && (
-                  <span className={styles.noResults}>검색 결과가 없습니다.</span>
-                )}
-              </div>
-            </div>
+            />
           </fieldset>
 
           {submitError && (

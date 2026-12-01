@@ -120,6 +120,18 @@
   width: 30%;
 }
 
+/* 회사명 → 지원 내역 상세 */
+.detailLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.detailLink:hover,
+.detailLink:focus-visible {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
 .memo {
   display: -webkit-box;
   overflow: hidden;

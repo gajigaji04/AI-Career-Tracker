@@ -2,6 +2,16 @@ import { z } from "zod";
 
 const PHONE_REGEX = /^01[0-9]{8,9}$/;
 
+const EXPERIENCE_LEVELS = [
+  "STUDENT",
+  "JOB_SEEKER",
+  "NEW_DEVELOPER",
+  "JUNIOR_DEVELOPER",
+  "EXPERIENCED_DEVELOPER",
+] as const;
+
+export const PROFILE_STACK_MAX = 20;
+
 export const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
@@ -10,9 +20,7 @@ export const registerSchema = z.object({
   phone: z.string().regex(PHONE_REGEX, "휴대폰 번호 형식이 올바르지 않습니다.").optional(),
 
   jobTitle: z.string().optional(),
-  experienceLevel: z
-    .enum(["STUDENT", "JOB_SEEKER", "NEW_DEVELOPER", "JUNIOR_DEVELOPER", "EXPERIENCED_DEVELOPER"])
-    .optional(),
+  experienceLevel: z.enum(EXPERIENCE_LEVELS).optional(),
   yearsOfExperience: z.number().int().min(0).max(60).optional(),
   interestedStack: z.array(z.string()).optional(),
 });
@@ -40,3 +48,45 @@ export const findEmailVerifySchema = z.object({
   phone: z.string().regex(PHONE_REGEX, "휴대폰 번호 형식이 올바르지 않습니다."),
   code: z.string().length(6),
 });
+
+/**
+ * PATCH /auth/me — 프로필 수정. 보낸 항목만 바꾸고, 선택 항목은 null 로 지울 수 있다.
+ * 이메일·전화번호·비밀번호는 별도 인증이 필요하므로 받지 않는다 (strict: 모르는 키가 있으면 400).
+ */
+export const updateProfileSchema = z
+  .object({
+    name: z.string().trim().min(1, "이름을 입력해주세요.").max(50, "이름은 50자 이하로 입력해주세요."),
+    nickname: z
+      .string()
+      .trim()
+      .min(1, "닉네임을 입력해주세요.")
+      .max(30, "닉네임은 30자 이하로 입력해주세요."),
+    // 빈 문자열은 입력을 지운 것으로 보고 null 로 저장
+    jobTitle: z
+      .string()
+      .trim()
+      .max(100, "희망 직무는 100자 이하로 입력해주세요.")
+      .transform((value) => value || null)
+      .nullable(),
+    experienceLevel: z.enum(EXPERIENCE_LEVELS).nullable(),
+    yearsOfExperience: z
+      .number()
+      .int("경력 연수는 정수로 입력해주세요.")
+      .min(0, "경력 연수는 0 이상이어야 합니다.")
+      .max(60, "경력 연수는 60 이하로 입력해주세요.")
+      .nullable(),
+    // 대소문자만 다른 중복은 처음 입력한 것만 남긴다
+    interestedStack: z
+      .array(z.string().trim().min(1, "빈 기술 스택은 넣을 수 없습니다.").max(30, "기술 스택은 30자 이하로 입력해주세요."))
+      .max(PROFILE_STACK_MAX, `관심 기술 스택은 ${PROFILE_STACK_MAX}개까지 입력할 수 있습니다.`)
+      .transform((stacks) =>
+        stacks.filter(
+          (stack, index) => stacks.findIndex((other) => other.toLowerCase() === stack.toLowerCase()) === index,
+        ),
+      ),
+  })
+  .partial()
+  .strict()
+  .refine((body) => Object.keys(body).length > 0, "수정할 항목이 없습니다.");
+
+export type UpdateProfileDto = z.infer<typeof updateProfileSchema>;

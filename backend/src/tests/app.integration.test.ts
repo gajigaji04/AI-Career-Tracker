@@ -36,6 +36,25 @@ vi.mock("../prisma/prisma", () => ({
       findMany: vi.fn(),
       updateMany: vi.fn(),
     },
+    applicationStatusHistory: {
+      findMany: vi.fn(),
+      create: vi.fn(),
+    },
+    resume: {
+      findFirst: vi.fn(),
+    },
+    resumeAnalysis: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
+    },
+    interview: {
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+    },
     $queryRaw: vi.fn(),
     // 트랜잭션 클라이언트로 같은 mock 객체를 넘긴다
     $transaction: vi.fn(),
@@ -313,6 +332,86 @@ describe("GET /auth/me — 인증 미들웨어", () => {
   });
 });
 
+describe("PATCH /auth/me — 프로필 수정", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const token = () => jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" });
+  const patchMe = (body: unknown) =>
+    request(app).patch("/auth/me").set("Cookie", [`accessToken=${token()}`]).send(body as object);
+
+  it("인증 쿠키가 없으면 401 이고 DB 를 건드리지 않는다", async () => {
+    const res = await request(app).patch("/auth/me").send({ nickname: "새닉네임" });
+
+    expect(res.status).toBe(401);
+    expect(mockUser.update).not.toHaveBeenCalled();
+  });
+
+  it("정제된 값으로 수정하고 수정된 내 정보를 반환한다", async () => {
+    mockUser.update.mockResolvedValue({
+      id: fakeUser.id,
+      email: fakeUser.email,
+      name: fakeUser.name,
+      nickname: "새닉네임",
+      jobTitle: null,
+      experienceLevel: "JUNIOR_DEVELOPER",
+      yearsOfExperience: 2,
+      interestedStack: ["React", "Node.js"],
+      createdAt: fakeUser.createdAt,
+    } as never);
+
+    const res = await patchMe({
+      nickname: "  새닉네임 ",
+      jobTitle: "   ",
+      experienceLevel: "JUNIOR_DEVELOPER",
+      yearsOfExperience: 2,
+      interestedStack: [" React", "react", "Node.js"],
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.nickname).toBe("새닉네임");
+    expect(mockUser.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: fakeUser.id },
+        data: {
+          nickname: "새닉네임",
+          jobTitle: null,
+          experienceLevel: "JUNIOR_DEVELOPER",
+          yearsOfExperience: 2,
+          interestedStack: ["React", "Node.js"],
+        },
+      }),
+    );
+  });
+
+  it.each([
+    ["이메일", { email: "other@example.com" }],
+    ["비밀번호", { password: "newpassword123" }],
+    ["전화번호", { phone: "01012345678" }],
+  ])("%s 처럼 수정할 수 없는 필드가 있으면 400 이다", async (_label, body) => {
+    const res = await patchMe({ nickname: "새닉네임", ...body });
+
+    expect(res.status).toBe(400);
+    expect(mockUser.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["빈 body", {}],
+    ["빈 이름", { name: "  " }],
+    ["알 수 없는 경력 단계", { experienceLevel: "CEO" }],
+    ["음수 경력 연수", { yearsOfExperience: -1 }],
+    ["소수 경력 연수", { yearsOfExperience: 1.5 }],
+    ["관심 스택 21개", { interestedStack: Array.from({ length: 21 }, (_, i) => `stack${i}`) }],
+    ["31자 기술 스택", { interestedStack: ["a".repeat(31)] }],
+  ])("%s 이면 400 이다", async (_label, body) => {
+    const res = await patchMe(body);
+
+    expect(res.status).toBe(400);
+    expect(mockUser.update).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /studies — 인증 + 검증 미들웨어가 실제로 체인되는지", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -506,7 +605,16 @@ describe("GET /calendar — 인증 + 쿼리 검증 + 일정 조회", () => {
         status: "INTERVIEW",
         appliedAt: new Date("2026-11-03T00:00:00.000Z"),
         deadlineAt: null,
-        interviewAt: new Date("2026-11-21T05:00:00.000Z"),
+      },
+    ] as never);
+    vi.mocked(prisma.interview.findMany).mockResolvedValue([
+      {
+        id: "interview-1",
+        round: 1,
+        type: "ONLINE",
+        scheduledAt: new Date("2026-11-21T05:00:00.000Z"),
+        location: null,
+        application: { id: "app-1", companyName: "카카오", position: "프론트엔드 개발자", status: "INTERVIEW" },
       },
     ] as never);
     mockJobPosting.findMany.mockResolvedValue([] as never);
@@ -525,9 +633,11 @@ describe("GET /calendar — 인증 + 쿼리 검증 + 일정 조회", () => {
   });
 });
 
-describe("날짜 입력 검증 — 지원 내역 마감일·면접일, 학습 날짜", () => {
+describe("날짜 입력 검증 — 지원 내역 마감일, 학습 날짜", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: typeof prisma) => unknown) =>
+      fn(prisma)) as never);
   });
 
   const authCookie = () => [
@@ -541,7 +651,6 @@ describe("날짜 입력 검증 — 지원 내역 마감일·면접일, 학습 �
     status: "APPLIED",
     appliedAt: new Date("2026-11-03T00:00:00.000Z"),
     deadlineAt: new Date("2026-11-07T00:00:00.000Z"),
-    interviewAt: null,
     memo: null,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -558,18 +667,57 @@ describe("날짜 입력 검증 — 지원 내역 마감일·면접일, 학습 �
   });
 
   it("지원 내역 수정 시 마감일을 null 로 보내면 지운다", async () => {
-    mockApplication.findFirst.mockResolvedValue(fakeApplication as never);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: "app-1", status: "APPLIED" }] as never);
     mockApplication.update.mockResolvedValue({ ...fakeApplication, deadlineAt: null } as never);
 
     const res = await request(app)
       .patch("/applications/app-1")
       .set("Cookie", authCookie())
-      .send({ deadlineAt: null, interviewAt: "2026-11-21T14:00:00+09:00" });
+      .send({ deadlineAt: null });
 
     expect(res.status).toBe(200);
     expect(mockApplication.update).toHaveBeenCalledWith({
       where: { id: "app-1" },
-      data: { deadlineAt: null, interviewAt: new Date("2026-11-21T05:00:00.000Z") },
+      data: { deadlineAt: null },
+    });
+  });
+
+  it("면접 일시(interviewAt)는 더 이상 지원 내역 필드가 아니다 (생성은 무시, 수정은 400)", async () => {
+    const [create, update] = await Promise.all([
+      request(app)
+        .post("/applications")
+        .set("Cookie", authCookie())
+        .send({ companyName: "카카오", position: "FE", status: "APPLIED", interviewAt: "2026-11-21T14:00:00+09:00" }),
+      request(app)
+        .patch("/applications/app-1")
+        .set("Cookie", authCookie())
+        .send({ interviewAt: "2026-11-21T14:00:00+09:00" }),
+    ]);
+
+    // 생성 스키마는 strict 가 아니라 모르는 키를 버린다 → 저장 값에 interviewAt 이 없어야 한다
+    expect(create.status).toBe(201);
+    const saved = vi.mocked(mockApplication.create).mock.calls[0]?.[0] as { data: Record<string, unknown> };
+    expect(saved.data).not.toHaveProperty("interviewAt");
+    expect(update.status).toBe(400);
+    expect(mockApplication.update).not.toHaveBeenCalled();
+  });
+
+  it("단계를 바꾸면 이전 단계와 메모로 변경 기록을 남기고, 단계 메모는 지원 내역에 저장하지 않는다", async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: "app-1", status: "APPLIED" }] as never);
+    mockApplication.update.mockResolvedValue({ ...fakeApplication, status: "DOCUMENT_PASS" } as never);
+
+    const res = await request(app)
+      .patch("/applications/app-1")
+      .set("Cookie", authCookie())
+      .send({ status: "DOCUMENT_PASS", statusMemo: " 서류 합격 메일 " });
+
+    expect(res.status).toBe(200);
+    expect(prisma.applicationStatusHistory.create).toHaveBeenCalledWith({
+      data: { applicationId: "app-1", fromStatus: "APPLIED", toStatus: "DOCUMENT_PASS", memo: "서류 합격 메일" },
+    });
+    expect(mockApplication.update).toHaveBeenCalledWith({
+      where: { id: "app-1" },
+      data: { status: "DOCUMENT_PASS" },
     });
   });
 
@@ -591,6 +739,173 @@ describe("날짜 입력 검증 — 지원 내역 마감일·면접일, 학습 �
 
     expect(res.status).toBe(400);
     expect(mockStudy.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("/applications/:id/history · /interviews — 인증·검증·소유권", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const mockInterview = vi.mocked(prisma.interview);
+  const validInterview = { round: 1, type: "ONLINE", scheduledAt: "2026-12-10T14:00:00+09:00" };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("인증 쿠키가 없으면 기록·면접 API 모두 401", async () => {
+    const results = await Promise.all([
+      request(app).get("/applications/app-1/history"),
+      request(app).get("/applications/app-1/interviews"),
+      request(app).post("/applications/app-1/interviews").send(validInterview),
+      request(app).patch("/applications/app-1/interviews/i-1").send({ round: 2 }),
+      request(app).delete("/applications/app-1/interviews/i-1"),
+    ]);
+
+    expect(results.map((r) => r.status)).toEqual([401, 401, 401, 401, 401]);
+    expect(mockApplication.findFirst).not.toHaveBeenCalled();
+    expect(mockInterview.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("남의 지원 내역이면 기록·면접 조회와 면접 추가가 404", async () => {
+    mockApplication.findFirst.mockResolvedValue(null);
+
+    const [history, list, create] = await Promise.all([
+      request(app).get("/applications/app-1/history").set("Cookie", auth()),
+      request(app).get("/applications/app-1/interviews").set("Cookie", auth()),
+      request(app).post("/applications/app-1/interviews").set("Cookie", auth()).send(validInterview),
+    ]);
+
+    expect([history.status, list.status, create.status]).toEqual([404, 404, 404]);
+    expect(mockApplication.findFirst).toHaveBeenCalledWith({ where: { id: "app-1", userId: fakeUser.id } });
+    expect(mockInterview.create).not.toHaveBeenCalled();
+  });
+
+  it("단계 변경 기록을 오래된 순으로 반환한다", async () => {
+    mockApplication.findFirst.mockResolvedValue({ id: "app-1" } as never);
+    vi.mocked(prisma.applicationStatusHistory.findMany).mockResolvedValue([
+      { id: "h1", fromStatus: null, toStatus: "APPLIED", memo: null, changedAt: new Date("2026-11-01T00:00:00Z") },
+      { id: "h2", fromStatus: "APPLIED", toStatus: "INTERVIEW", memo: "연락 옴", changedAt: new Date("2026-11-05T00:00:00Z") },
+    ] as never);
+
+    const res = await request(app).get("/applications/app-1/history").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((h: { toStatus: string }) => h.toStatus)).toEqual(["APPLIED", "INTERVIEW"]);
+  });
+
+  it("면접 추가: 검증을 통과한 값만 저장하고 201", async () => {
+    mockApplication.findFirst.mockResolvedValue({ id: "app-1" } as never);
+    mockInterview.create.mockResolvedValue({ id: "i-1" } as never);
+
+    const res = await request(app)
+      .post("/applications/app-1/interviews")
+      .set("Cookie", auth())
+      .send({ ...validInterview, location: " 판교 ", applicationId: "other-app" });
+
+    expect(res.status).toBe(201);
+    expect(mockInterview.create).toHaveBeenCalledWith({
+      data: {
+        applicationId: "app-1",
+        round: 1,
+        type: "ONLINE",
+        scheduledAt: new Date("2026-12-10T05:00:00.000Z"),
+        location: "판교",
+        memo: null,
+      },
+    });
+  });
+
+  it.each([
+    ["차수 누락", { type: "ONLINE", scheduledAt: "2026-12-10T14:00:00+09:00" }],
+    ["알 수 없는 유형", { ...validInterview, type: "VIDEO" }],
+    ["일시가 날짜가 아님", { ...validInterview, scheduledAt: "다음주" }],
+  ])("면접 추가: %s 이면 400 이고 저장하지 않는다", async (_name, body) => {
+    const res = await request(app).post("/applications/app-1/interviews").set("Cookie", auth()).send(body);
+
+    expect(res.status).toBe(400);
+    expect(mockInterview.create).not.toHaveBeenCalled();
+  });
+
+  it("면접 수정: 모르는 필드가 있으면 400, 남의 면접이면 404", async () => {
+    mockInterview.findFirst.mockResolvedValue(null);
+
+    const [invalid, notOwned] = await Promise.all([
+      request(app).patch("/applications/app-1/interviews/i-1").set("Cookie", auth()).send({ applicationId: "x" }),
+      request(app).patch("/applications/app-1/interviews/i-1").set("Cookie", auth()).send({ round: 2 }),
+    ]);
+
+    expect(invalid.status).toBe(400);
+    expect(notOwned.status).toBe(404);
+    expect(mockInterview.update).not.toHaveBeenCalled();
+  });
+
+  it("면접 삭제: 내 면접이면 200", async () => {
+    mockInterview.findFirst.mockResolvedValue({ id: "i-1" } as never);
+
+    const res = await request(app).delete("/applications/app-1/interviews/i-1").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(mockInterview.findFirst).toHaveBeenCalledWith({
+      where: { id: "i-1", applicationId: "app-1", application: { userId: fakeUser.id } },
+    });
+    expect(mockInterview.delete).toHaveBeenCalledWith({ where: { id: "i-1" } });
+  });
+});
+
+describe("/resumes/:id/analyses — 인증·검증·소유권", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const mockResume = vi.mocked(prisma.resume);
+  const mockResumeAnalysis = vi.mocked(prisma.resumeAnalysis);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("인증 쿠키가 없으면 분석 실행·조회 모두 401", async () => {
+    const [run, list] = await Promise.all([
+      request(app).post("/resumes/r-1/analyses"),
+      request(app).get("/resumes/r-1/analyses"),
+    ]);
+
+    expect([run.status, list.status]).toEqual([401, 401]);
+    expect(mockResume.findFirst).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["스키마에 없는 필드", { jobPostingId: "p-1", userId: "other" }],
+    ["빈 공고 ID", { jobPostingId: "  " }],
+  ])("분석 실행: %s 이면 400 이고 이력서를 조회하지 않는다", async (_name, body) => {
+    const res = await request(app).post("/resumes/r-1/analyses").set("Cookie", auth()).send(body);
+
+    expect(res.status).toBe(400);
+    expect(mockResume.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("남의 이력서면 body 없이 보내도 404 (분석 실행·조회)", async () => {
+    mockResume.findFirst.mockResolvedValue(null);
+
+    const [run, list] = await Promise.all([
+      request(app).post("/resumes/r-1/analyses").set("Cookie", auth()),
+      request(app).get("/resumes/r-1/analyses").set("Cookie", auth()),
+    ]);
+
+    expect([run.status, list.status]).toEqual([404, 404]);
+    expect(mockResume.findFirst).toHaveBeenCalledWith({ where: { id: "r-1", userId: fakeUser.id } });
+    expect(mockResumeAnalysis.findMany).not.toHaveBeenCalled();
+  });
+
+  it("분석 기록 조회: 본인 이력서면 200", async () => {
+    mockResume.findFirst.mockResolvedValue({ id: "r-1", userId: fakeUser.id } as never);
+    mockResumeAnalysis.updateMany.mockResolvedValue({ count: 0 } as never);
+    mockResumeAnalysis.findMany.mockResolvedValue([{ id: "a-1", status: "COMPLETED" }] as never);
+
+    const res = await request(app).get("/resumes/r-1/analyses").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([{ id: "a-1", status: "COMPLETED" }]);
   });
 });
 

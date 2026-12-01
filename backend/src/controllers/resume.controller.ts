@@ -1,6 +1,8 @@
 import { Response } from "express";
 import { AuthRequest } from "../middlewares/auth.middleware";
 import { uploadResume, getResumes, deleteResume } from "../services/resume.service";
+import { analyzeResume, getResumeAnalyses } from "../services/resumeAnalysis.service";
+import type { AnalyzeResumeDto } from "../validations/resume.validation";
 
 export const uploadResumeController = async (req: AuthRequest, res: Response) => {
   if (!req.file) {
@@ -19,4 +21,15 @@ export const getResumesController = async (req: AuthRequest, res: Response) => {
 export const deleteResumeController = async (req: AuthRequest, res: Response) => {
   await deleteResume(req.params.id as string, req.userId!);
   res.json({ success: true, message: "삭제 완료" });
+};
+
+export const analyzeResumeController = async (req: AuthRequest, res: Response) => {
+  const body = req.body as AnalyzeResumeDto;
+  const analysis = await analyzeResume(req.userId!, req.params.id as string, body?.jobPostingId);
+  res.status(201).json({ success: true, data: analysis });
+};
+
+export const getResumeAnalysesController = async (req: AuthRequest, res: Response) => {
+  const analyses = await getResumeAnalyses(req.userId!, req.params.id as string);
+  res.json({ success: true, data: analyses });
 };

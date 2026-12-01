@@ -2,11 +2,14 @@ import { PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sd
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { s3, BUCKET } from "../config/s3";
 import { Prisma } from "@prisma/client";
+import type { Prisma as PrismaTypes } from "@prisma/client";
 import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import { logger } from "../config/logger";
 
 const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
+const NOT_FOUND_MESSAGE = "이력서를 찾을 수 없습니다.";
+export const FILE_LOAD_FAILED_MESSAGE = "이력서 파일을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.";
 // 동시 업로드로 버전 unique 제약(userId, version)이 충돌했을 때 재시도 횟수
 const MAX_VERSION_RETRIES = 3;
 
@@ -115,9 +118,38 @@ export const getResumes = async (userId: string) => {
   );
 };
 
-export const deleteResume = async (id: string, userId: string) => {
+/** 내 이력서 (없거나 남의 것이면 404) */
+export const findOwnedResume = async (id: string, userId: string) => {
   const resume = await prisma.resume.findFirst({ where: { id, userId } });
-  if (!resume) throw new AppError("이력서를 찾을 수 없습니다.", 404);
+  if (!resume) throw new AppError(NOT_FOUND_MESSAGE, 404);
+  return resume;
+};
+
+/** 트랜잭션 안에서 내 이력서 행을 잠근다 (같은 이력서에 분석 요청이 동시에 와도 하나만 진행) */
+export const lockOwnedResume = async (tx: PrismaTypes.TransactionClient, id: string, userId: string) => {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Resume" WHERE "id" = ${id} AND "userId" = ${userId} FOR UPDATE
+  `;
+  if (rows.length === 0) throw new AppError(NOT_FOUND_MESSAGE, 404);
+};
+
+/** 저장된 이력서 파일 내용을 S3 에서 읽는다. 실패하면 502 */
+export const loadResumeFile = async (fileUrl: string) => {
+  const key = fileUrl.split(".amazonaws.com/")[1];
+  if (!key) throw new AppError(FILE_LOAD_FAILED_MESSAGE, 502);
+
+  try {
+    const result = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
+    if (!result.Body) throw new Error("empty body");
+    return Buffer.from(await result.Body.transformToByteArray());
+  } catch (err) {
+    logger.error({ err, key }, "Failed to load resume file from S3");
+    throw new AppError(FILE_LOAD_FAILED_MESSAGE, 502);
+  }
+};
+
+export const deleteResume = async (id: string, userId: string) => {
+  const resume = await findOwnedResume(id, userId);
 
   const key = resume.fileUrl.split(".amazonaws.com/")[1];
   if (key) {
