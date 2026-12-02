@@ -33,11 +33,36 @@
 - 이력서 S3 파일은 DB 커밋 뒤에 지웁니다. **S3 삭제가 실패해도 탈퇴는 완료(200)** 되고, 지우지 못한 key 는 서버 error 로그(`resume file cleanup failed after account deletion`)에 남아 수동으로 정리합니다.
 - 이미 발급된 Access Token(1시간)은 만료될 때까지 남습니다. 탈퇴 뒤 다른 기기의 Access Token 으로 생성 요청을 보내면 FK 오류로 500 이 납니다.
 
+## 목록 공통 (학습 기록·프로젝트·지원 내역)
+
+`GET /studies`, `GET /projects`, `GET /applications` 는 같은 쿼리와 응답 형식을 씁니다.
+
+| 쿼리 | 설명 |
+| --- | --- |
+| `limit` | 한 페이지 개수 (1~50). **없으면 조건에 맞는 전체**를 돌려주고 `nextCursor` 는 `null` (대시보드·AI 화면이 전체 목록을 씀) |
+| `cursor` | 이전 응답의 `nextCursor`. 그 다음 항목부터 반환 |
+| `q` | 부분 일치 검색 (대소문자 무시, 앞뒤 공백 제거, 100자 이하. 빈 값이면 검색하지 않음) |
+
+```json
+{ "success": true, "data": [ ... ], "nextCursor": "WyIyMDI2LTEyLTAxVDAwOjAwOjAwLjAwMFoiLCJpZC0xIl0" }
+```
+
+- 정렬은 "정렬 기준 시각 내림차순 → id 내림차순" 으로 고정합니다. 정렬 시각이 같은 항목이 페이지 경계에 걸려도 중복·누락이 없습니다.
+- `cursor` 는 마지막 항목의 [정렬 시각, id] 를 base64url 로 묶은 값입니다. 그 항목이 삭제돼도 다음 페이지를 이어서 받을 수 있습니다. 클라이언트는 값을 해석하지 말고 그대로 넘깁니다.
+- `nextCursor` 가 `null` 이면 마지막 페이지입니다.
+- `limit` 범위 밖, 형식이 잘못된 `cursor`, 정해진 값이 아닌 필터, 같은 쿼리를 여러 번 보낸 경우는 400 입니다.
+
+| 목록 | 정렬 기준 | `q` 검색 대상 | 필터 |
+| --- | --- | --- | --- |
+| /studies | 학습 날짜 (studyDate) | 제목·내용·카테고리 | `from`·`to` (YYYY-MM-DD, 학습 날짜 기준 양 끝 포함. to 가 from 보다 앞이면 400) |
+| /projects | 등록일 (createdAt) | 제목·설명 | `techStack` (이 스택을 포함한 프로젝트, 정확히 일치) |
+| /applications | 지원일 (appliedAt) | 회사명·직무·메모 | `status` (APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED) |
+
 ## Study
 
 | Method | URL | 설명 |
 | --- | --- | --- |
-| GET | /studies | 목록 |
+| GET | /studies | 목록 (학습 날짜 최신순, [목록 공통](#목록-공통-학습-기록프로젝트지원-내역) 쿼리 + `from`·`to`) |
 | GET | /studies/:id | 단건 조회 |
 | POST | /studies | 생성 |
 | PATCH | /studies/:id | 부분 수정 (허용 필드: title, content, category, studyTime, studyDate) |
@@ -47,7 +72,8 @@
 
 | Method | URL | 설명 |
 | --- | --- | --- |
-| GET | /projects | 목록 |
+| GET | /projects | 목록 (등록일 최신순, [목록 공통](#목록-공통-학습-기록프로젝트지원-내역) 쿼리 + `techStack`) |
+| GET | /projects/tech-stacks | 내 프로젝트에 쓰인 기술 스택 (중복·빈 값 제외, 가나다·알파벳순). 목록 필터 선택지용 |
 | GET | /projects/:id | 단건 조회 |
 | POST | /projects | 생성 (`techStack` 은 콤마 구분 문자열 → 배열로 저장) |
 | PATCH | /projects/:id | 부분 수정 (허용 필드: title, description, githubUrl, deployUrl, techStack · githubUrl·deployUrl 을 빈 문자열이나 `null` 로 보내면 지움) |
@@ -57,7 +83,8 @@
 
 | Method | URL | 설명 |
 | --- | --- | --- |
-| GET | /applications | 목록 |
+| GET | /applications | 목록 (지원일 최신순, [목록 공통](#목록-공통-학습-기록프로젝트지원-내역) 쿼리 + `status`) |
+| GET | /applications/status-counts | 단계별 지원 내역 수 (`{ APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED }`, 없는 단계는 0). 검색·필터와 관계없는 전체 기준 |
 | GET | /applications/:id | 단건 조회 |
 | POST | /applications | 생성 (status: APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED · 선택: appliedAt, deadlineAt, memo). 최초 단계를 단계 변경 기록의 첫 행(fromStatus = null)으로 저장 |
 | PATCH | /applications/:id | 부분 수정 (허용 필드: companyName, position, status, statusMemo, deadlineAt, memo · 날짜를 `null` 로 보내면 지움 · appliedAt 은 수정 불가). 단계가 실제로 바뀌면 같은 트랜잭션에서 변경 기록 추가 (같은 단계면 기록 없음, statusMemo 는 기록에만 저장) |
@@ -155,7 +182,7 @@
 
 | 상태 코드 | 의미 |
 | --- | --- |
-| 400 | 검증 실패 (필드 누락·타입 오류, 수정 API 의 허용 외 필드, 이력서 형식 불일치, 인증번호 불일치·만료·횟수 초과, 비밀번호 변경·회원 탈퇴의 비밀번호 불일치) |
+| 400 | 검증 실패 (필드 누락·타입 오류, 수정 API 의 허용 외 필드, 목록 쿼리 오류(limit·cursor·필터), 이력서 형식 불일치, 인증번호 불일치·만료·횟수 초과, 비밀번호 변경·회원 탈퇴의 비밀번호 불일치) |
 | 401 | 인증 필요·토큰 만료, 로그인 실패 |
 | 404 | 리소스 없음 |
 | 409 | 이메일·휴대폰 번호 중복, 이력서 동시 업로드 충돌, 공고로 만든 지원 내역 중복, 같은 공고의 적합도 분석 진행 중 |

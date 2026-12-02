@@ -30,7 +30,8 @@ graph LR
     end
 
     subgraph Applications["Applications /applications"]
-        D1["GET · POST /"]
+        D1["GET ?q=&status= · POST /"]
+        D6["GET /status-counts"]
         D2["GET · PATCH · DELETE /:id"]
         D3["GET /:id/history"]
         D4["GET · POST /:id/interviews"]
@@ -38,12 +39,13 @@ graph LR
     end
 
     subgraph Projects["Projects /projects"]
-        C1["GET · POST /"]
+        C1["GET ?q=&techStack= · POST /"]
+        C3["GET /tech-stacks"]
         C2["GET · PATCH · DELETE /:id"]
     end
 
     subgraph Studies["Studies /studies"]
-        B1["GET · POST /"]
+        B1["GET ?q=&from=&to= · POST /"]
         B2["GET · PATCH · DELETE /:id"]
     end
 
