@@ -14,14 +14,15 @@ import * as studyApi from "../api/study";
 import { useAiAnalyses, useGenerateCoverLetter, useGenerateInterviewQuestions } from "../hooks/useAI";
 import {
   useApplication,
+  useApplicationStatusCounts,
   useCreateApplication,
   useDeleteApplication,
   useUpdateApplication,
 } from "../hooks/useApplication";
 import { useDashboard } from "../hooks/useDashboard";
-import { useCreateProject, useDeleteProject, useProjects, useUpdateProject } from "../hooks/useProject";
+import { useCreateProject, useDeleteProject, useProjectTechStacks, useUpdateProject } from "../hooks/useProject";
 import { useDeleteResume, useResumes, useUploadResume } from "../hooks/useResume";
-import { useCreateStudy, useDeleteStudy, useStudies, useUpdateStudy } from "../hooks/useStudies";
+import { useCreateStudy, useDeleteStudy, useUpdateStudy } from "../hooks/useStudies";
 import { useCountUp } from "../hooks/useCountUp";
 import { useCalendarEvents } from "../hooks/useCalendar";
 
@@ -247,10 +248,10 @@ describe("조회 훅", () => {
 
   it.each([
     ["useApplication", useApplication, applicationApi.getApplications],
+    ["useApplicationStatusCounts", useApplicationStatusCounts, applicationApi.getApplicationStatusCounts],
     ["useDashboard", useDashboard, dashboardApi.getDashboard],
-    ["useProjects", useProjects, projectApi.getProjects],
+    ["useProjectTechStacks", useProjectTechStacks, projectApi.getProjectTechStacks],
     ["useResumes", useResumes, resumeApi.getResumes],
-    ["useStudies", useStudies, studyApi.getStudies],
   ] as const)("%s: API 응답을 그대로 데이터로 준다", async (_name, useHook, apiFn) => {
     const body = { success: true as const, data: [] };
     vi.mocked(apiFn).mockResolvedValue(body as never);
@@ -260,6 +261,16 @@ describe("조회 훅", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(body);
+  });
+
+  it("useApplication: 조회 조건 없이 전체 목록을 요청한다 (대시보드·AI 화면)", async () => {
+    vi.mocked(applicationApi.getApplications).mockResolvedValue({ success: true, data: [], nextCursor: null });
+    const { wrapper } = setup();
+
+    const { result } = renderHook(() => useApplication(), { wrapper });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(applicationApi.getApplications).mock.calls[0]).toEqual([]);
   });
 
   it("useCalendarEvents: 기간으로 조회하고, 기간을 바꾸는 동안 이전 결과를 유지한다", async () => {

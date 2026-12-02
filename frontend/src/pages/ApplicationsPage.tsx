@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  useApplication,
+  useApplicationList,
+  useApplicationStatusCounts,
   useCreateApplication,
   useUpdateApplication,
   useDeleteApplication,
 } from "../hooks/useApplication";
+import { flattenPages } from "../hooks/useCursorList";
+import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import ApplicationForm from "../components/applications/ApplicationForm";
 import ApplicationCard from "../components/applications/ApplicationCard";
 import Badge from "../components/common/Badge";
@@ -14,6 +17,7 @@ import Card from "../components/common/Card";
 import ConfirmDialog from "../components/common/ConfirmDialog";
 import EmptyState from "../components/common/EmptyState";
 import Input from "../components/common/Input";
+import LoadMore from "../components/common/LoadMore";
 import Modal from "../components/common/Modal";
 import PageHeader from "../components/common/PageHeader";
 import PageState from "../components/common/PageState";
@@ -42,7 +46,16 @@ const readViewMode = (): ViewMode => {
 };
 
 export default function ApplicationsPage() {
-  const { data, isLoading, isError, refetch } = useApplication();
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+  const q = useDebouncedValue(search.trim());
+
+  const filters = useMemo(
+    () => ({ ...(q ? { q } : {}), ...(statusFilter !== "ALL" ? { status: statusFilter } : {}) }),
+    [q, statusFilter],
+  );
+  const list = useApplicationList(filters);
+  const statusCountsQuery = useApplicationStatusCounts();
   const createApplication = useCreateApplication();
   const updateApplication = useUpdateApplication();
   const deleteApplication = useDeleteApplication();
@@ -51,35 +64,19 @@ export default function ApplicationsPage() {
   const [editingApp, setEditingApp] = useState<Application | null>(null);
   const [deletingApp, setDeletingApp] = useState<Application | null>(null);
   const [view, setView] = useState<ViewMode>(readViewMode);
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
 
-  const applications: Application[] = useMemo(() => data?.data ?? [], [data]);
+  // 검색(회사명·포지션·메모, 대소문자 무시)과 단계 필터는 서버에서 처리하고, 받은 페이지만 그린다
+  const applications: Application[] = useMemo(() => flattenPages(list.data), [list.data]);
 
-  const statusCounts = useMemo(() => {
-    const counts = Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, 0])) as Record<
-      ApplicationStatus,
-      number
-    >;
-    applications.forEach((a) => {
-      counts[a.status] += 1;
-    });
-    return counts;
-  }, [applications]);
+  // 단계 버튼의 건수는 검색·필터와 관계없는 전체 기준
+  const statusCounts = statusCountsQuery.data?.data;
+  const totalCount = statusCounts
+    ? APPLICATION_STATUSES.reduce((sum, status) => sum + statusCounts[status], 0)
+    : undefined;
+  const countLabel = (count: number | undefined) => (count === undefined ? "-" : count);
 
-  // 검색은 회사명·포지션·메모 대상, 대소문자 무시
-  const searched = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return applications;
-    return applications.filter((a) =>
-      [a.companyName, a.position, a.memo ?? ""].some((field) => field.toLowerCase().includes(q)),
-    );
-  }, [applications, query]);
-
-  const filtered =
-    statusFilter === "ALL" ? searched : searched.filter((a) => a.status === statusFilter);
-
-  const isFiltering = query.trim() !== "" || statusFilter !== "ALL";
+  const isFiltering = q !== "" || statusFilter !== "ALL";
+  const hasAnyApplication = applications.length > 0 || isFiltering || search !== "";
 
   const changeView = (next: ViewMode) => {
     setView(next);
@@ -91,7 +88,7 @@ export default function ApplicationsPage() {
   };
 
   const resetFilters = () => {
-    setQuery("");
+    setSearch("");
     setStatusFilter("ALL");
   };
 
@@ -118,7 +115,7 @@ export default function ApplicationsPage() {
           </tr>
         </thead>
         <tbody>
-          {filtered.map((app) => (
+          {applications.map((app) => (
             <tr key={app.id}>
               <td className={styles.company}>
                 <Link to={`/app/applications/${app.id}`} className={styles.detailLink}>
@@ -163,13 +160,13 @@ export default function ApplicationsPage() {
     </Card>
   );
 
-  // 칸반: 상태 필터가 걸려 있으면 그 단계 열만 보인다
+  // 칸반: 상태 필터가 걸려 있으면 그 단계 열만 보인다. "더 보기"로 받은 항목까지 각 열에 나눠 넣는다
   const renderBoard = () => {
     const columns = statusFilter === "ALL" ? APPLICATION_STATUSES : [statusFilter];
     return (
       <div className={styles.board}>
         {columns.map((status) => {
-          const items = filtered.filter((a) => a.status === status);
+          const items = applications.filter((a) => a.status === status);
           return (
             <section key={status} className={styles.column} aria-label={`${APPLICATION_STATUS_LABEL[status]} 단계`}>
               <header className={styles.columnHeader}>
@@ -209,8 +206,12 @@ export default function ApplicationsPage() {
         }
       />
 
-      <PageState isLoading={isLoading} isError={isError} onRetry={() => void refetch()}>
-        {applications.length === 0 ? (
+      <PageState
+        isLoading={list.isLoading}
+        isError={list.isError && !list.isFetchNextPageError}
+        onRetry={() => void list.refetch()}
+      >
+        {!hasAnyApplication ? (
           <Card>
             <EmptyState
               icon="briefcase"
@@ -234,7 +235,7 @@ export default function ApplicationsPage() {
                 onClick={() => setStatusFilter("ALL")}
               >
                 <span className={styles.stageLabel}>전체</span>
-                <span className={`${styles.stageCount} num`}>{applications.length}</span>
+                <span className={`${styles.stageCount} num`}>{countLabel(totalCount)}</span>
               </button>
               {APPLICATION_STATUSES.map((status) => (
                 <button
@@ -247,7 +248,7 @@ export default function ApplicationsPage() {
                   onClick={() => setStatusFilter(statusFilter === status ? "ALL" : status)}
                 >
                   <span className={styles.stageLabel}>{APPLICATION_STATUS_LABEL[status]}</span>
-                  <span className={`${styles.stageCount} num`}>{statusCounts[status]}</span>
+                  <span className={`${styles.stageCount} num`}>{countLabel(statusCounts?.[status])}</span>
                 </button>
               ))}
             </div>
@@ -259,13 +260,13 @@ export default function ApplicationsPage() {
                   icon="search"
                   placeholder="회사명, 포지션, 메모 검색"
                   aria-label="지원 내역 검색"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
               <div className={styles.toolbarRight}>
                 <span className={`${styles.resultCount} num`} aria-live="polite">
-                  {filtered.length}건
+                  {applications.length}건{list.hasNextPage ? " 이상" : ""}
                 </span>
                 <SegmentedControl
                   label="보기 방식"
@@ -279,7 +280,7 @@ export default function ApplicationsPage() {
               </div>
             </div>
 
-            {filtered.length === 0 && view === "table" ? (
+            {applications.length === 0 && view === "table" ? (
               <Card>
                 <EmptyState
                   compact
@@ -300,6 +301,13 @@ export default function ApplicationsPage() {
             ) : (
               renderBoard()
             )}
+
+            <LoadMore
+              hasNextPage={list.hasNextPage}
+              isFetchingNextPage={list.isFetchingNextPage}
+              isError={list.isFetchNextPageError}
+              onLoadMore={() => void list.fetchNextPage()}
+            />
           </>
         )}
       </PageState>

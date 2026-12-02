@@ -9,6 +9,18 @@ export type ApiResponse<T> = {
   data: T;
 };
 
+/** cursor 페이지네이션 목록 응답. nextCursor 가 null 이면 마지막 페이지 (limit 없이 받으면 항상 null) */
+export type ApiListResponse<T> = ApiResponse<T[]> & {
+  nextCursor: string | null;
+};
+
+/** 목록 공통 쿼리. limit 이 없으면 서버가 전체를 돌려준다 */
+export type ListQuery = {
+  cursor?: string;
+  limit?: number;
+  q?: string;
+};
+
 export type ApiMessage = {
   success: boolean;
   message?: string;
