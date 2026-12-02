@@ -3,6 +3,33 @@
   flex-direction: column;
 }
 
+/* ---- 검색·필터 ---- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.search {
+  flex: 1 1 280px;
+  max-width: 400px;
+}
+
+.toolbarRight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.resultCount {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -10,6 +37,11 @@
 }
 
 @media (max-width: 480px) {
+  .toolbarRight {
+    width: 100%;
+    justify-content: space-between;
+  }
+
   .grid {
     grid-template-columns: 1fr;
     gap: var(--space-3);

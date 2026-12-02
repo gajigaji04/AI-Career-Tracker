@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
-  useProjects,
+  useProjectList,
+  useProjectTechStacks,
   useCreateProject,
   useUpdateProject,
   useDeleteProject,
 } from "../hooks/useProject";
+import { flattenPages } from "../hooks/useCursorList";
+import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import ProjectForm from "../components/projects/ProjectForm";
 import ProjectCard from "../components/projects/ProjectCard";
 import Modal from "../components/common/Modal";
@@ -12,13 +15,22 @@ import Button from "../components/common/Button";
 import Card from "../components/common/Card";
 import ConfirmDialog from "../components/common/ConfirmDialog";
 import EmptyState from "../components/common/EmptyState";
+import Input from "../components/common/Input";
+import LoadMore from "../components/common/LoadMore";
 import PageHeader from "../components/common/PageHeader";
 import PageState from "../components/common/PageState";
+import Select from "../components/common/Select";
 import styles from "./ProjectsPage.module.css";
 import type { Project } from "../api/project";
 
 export default function ProjectsPage() {
-  const { data, isLoading, isError, refetch } = useProjects();
+  const [search, setSearch] = useState("");
+  const [techStack, setTechStack] = useState("");
+  const q = useDebouncedValue(search.trim());
+
+  const filters = useMemo(() => ({ ...(q ? { q } : {}), ...(techStack ? { techStack } : {}) }), [q, techStack]);
+  const list = useProjectList(filters);
+  const techStacks = useProjectTechStacks();
   const createProject = useCreateProject();
   const updateProject = useUpdateProject();
   const deleteProject = useDeleteProject();
@@ -27,17 +39,22 @@ export default function ProjectsPage() {
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
 
-  const projects: Project[] = data?.data ?? [];
+  const projects: Project[] = useMemo(() => flattenPages(list.data), [list.data]);
+  const isFiltering = q !== "" || techStack !== "";
+  const hasAnyProject = projects.length > 0 || isFiltering || search !== "";
+
+  const techStackOptions = (techStacks.data?.data ?? []).map((stack) => ({ value: stack, label: stack }));
+
+  const resetFilters = () => {
+    setSearch("");
+    setTechStack("");
+  };
 
   return (
     <div className={styles.page}>
       <PageHeader
         title="프로젝트"
-        description={
-          projects.length > 0
-            ? `총 ${projects.length}개 프로젝트`
-            : "진행한 프로젝트와 기술 스택을 정리하면 AI 도우미가 자소서·면접 준비에 활용합니다."
-        }
+        description="진행한 프로젝트와 기술 스택을 정리하면 AI 도우미가 자소서·면접 준비에 활용합니다."
         actions={
           <Button icon="plus" onClick={() => setIsAddOpen(true)}>
             프로젝트 추가
@@ -45,8 +62,12 @@ export default function ProjectsPage() {
         }
       />
 
-      <PageState isLoading={isLoading} isError={isError} onRetry={() => void refetch()}>
-        {projects.length === 0 ? (
+      <PageState
+        isLoading={list.isLoading}
+        isError={list.isError && !list.isFetchNextPageError}
+        onRetry={() => void list.refetch()}
+      >
+        {!hasAnyProject ? (
           <Card>
             <EmptyState
               icon="folder"
@@ -60,16 +81,68 @@ export default function ProjectsPage() {
             />
           </Card>
         ) : (
-          <div className={styles.grid}>
-            {projects.map((project) => (
-              <ProjectCard
-                key={project.id}
-                project={project}
-                onEdit={setEditingProject}
-                onDelete={(id) => setDeletingProject(projects.find((p) => p.id === id) ?? null)}
-              />
-            ))}
-          </div>
+          <>
+            <div className={styles.toolbar}>
+              <div className={styles.search}>
+                <Input
+                  type="search"
+                  icon="search"
+                  placeholder="제목, 설명 검색"
+                  aria-label="프로젝트 검색"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+              <div className={styles.toolbarRight}>
+                <span className={`${styles.resultCount} num`} aria-live="polite">
+                  {projects.length}개{list.hasNextPage ? " 이상" : ""}
+                </span>
+                <div className={styles.stackFilter}>
+                  <Select
+                    aria-label="기술 스택 필터"
+                    placeholder="전체 기술 스택"
+                    options={techStackOptions}
+                    value={techStack}
+                    onChange={(e) => setTechStack(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {projects.length === 0 ? (
+              <Card>
+                <EmptyState
+                  compact
+                  icon="search"
+                  title="조건에 맞는 프로젝트가 없습니다"
+                  message="검색어나 기술 스택을 바꿔보세요."
+                  action={
+                    <Button variant="secondary" size="sm" onClick={resetFilters}>
+                      필터 초기화
+                    </Button>
+                  }
+                />
+              </Card>
+            ) : (
+              <div className={styles.grid}>
+                {projects.map((project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    onEdit={setEditingProject}
+                    onDelete={(id) => setDeletingProject(projects.find((p) => p.id === id) ?? null)}
+                  />
+                ))}
+              </div>
+            )}
+
+            <LoadMore
+              hasNextPage={list.hasNextPage}
+              isFetchingNextPage={list.isFetchingNextPage}
+              isError={list.isFetchNextPageError}
+              onLoadMore={() => void list.fetchNextPage()}
+            />
+          </>
         )}
       </PageState>
 

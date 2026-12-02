@@ -1,5 +1,5 @@
 import { api } from "./axios";
-import type { ApiMessage, ApiResponse } from "../types/api";
+import type { ApiListResponse, ApiMessage, ApiResponse, ListQuery } from "../types/api";
 
 export type ApplicationStatus = "APPLIED" | "DOCUMENT_PASS" | "INTERVIEW" | "FINAL_PASS" | "REJECTED";
 
@@ -69,8 +69,22 @@ export type InterviewInput = {
   memo?: string | null;
 };
 
-export const getApplications = async () => {
-  const res = await api.get<ApiResponse<Application[]>>("/applications");
+export type ApplicationListQuery = ListQuery & {
+  status?: ApplicationStatus;
+};
+
+/**
+ * 지원일 최신순. q 는 회사명·직무·메모 검색.
+ * 인자 없이 부르면 전체 목록 (대시보드·AI 화면)
+ */
+export const getApplications = async (params: ApplicationListQuery = {}) => {
+  const res = await api.get<ApiListResponse<Application>>("/applications", { params });
+  return res.data;
+};
+
+/** 단계별 지원 내역 수 (검색·필터와 무관한 전체 기준) */
+export const getApplicationStatusCounts = async () => {
+  const res = await api.get<ApiResponse<Record<ApplicationStatus, number>>>("/applications/status-counts");
   return res.data;
 };
 

@@ -44,6 +44,8 @@
 | studyDate | DateTime | 학습 날짜 |
 | createdAt / updatedAt | DateTime | 생성일 / 수정일 |
 
+인덱스: `(userId, studyDate, id)` (목록: 학습 날짜 최신순 cursor 페이지네이션)
+
 ---
 
 ## Project
@@ -58,6 +60,8 @@
 | deployUrl | String? | 배포 주소 |
 | techStack | String[] | 기술 스택 (입력은 콤마 구분 문자열, 서버에서 배열로 변환) |
 | createdAt / updatedAt | DateTime | 생성일 / 수정일 |
+
+인덱스: `(userId, createdAt, id)` (목록: 등록일 최신순 cursor 페이지네이션)
 
 ---
 
@@ -77,6 +81,8 @@
 | memo | String? | 메모 |
 | jobPostingId | String? (FK → JobPosting, **ON DELETE SET NULL**) | 공고에서 만든 지원 내역이면 원본 공고 |
 | createdAt / updatedAt | DateTime | 생성일 / 수정일 |
+
+인덱스: `(jobPostingId)`, `(userId, appliedAt, id)` (목록: 지원일 최신순 cursor 페이지네이션)
 
 면접 일시는 `Interview` 테이블로 옮겼습니다 (2026-12-01, 기존 `interviewAt` 값은 1차 면접으로 이관 후 컬럼 삭제).
 

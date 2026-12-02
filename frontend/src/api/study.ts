@@ -1,5 +1,5 @@
 import { api } from "./axios";
-import type { ApiMessage, ApiResponse } from "../types/api";
+import type { ApiListResponse, ApiMessage, ApiResponse, ListQuery } from "../types/api";
 
 export type Study = {
   id: string;
@@ -22,8 +22,15 @@ export type CreateStudyInput = {
 
 export type UpdateStudyInput = Partial<CreateStudyInput>;
 
-export const getStudies = async () => {
-  const res = await api.get<ApiResponse<Study[]>>("/studies");
+/** 학습 날짜 범위 (YYYY-MM-DD, 양 끝 포함) */
+export type StudyListQuery = ListQuery & {
+  from?: string;
+  to?: string;
+};
+
+/** 학습 날짜 최신순. q 는 제목·내용·카테고리 검색 */
+export const getStudies = async (params: StudyListQuery = {}) => {
+  const res = await api.get<ApiListResponse<Study>>("/studies", { params });
   return res.data;
 };
 

@@ -6,7 +6,8 @@ import { MemoryRouter } from "react-router-dom";
 import ApplicationsPage from "../pages/ApplicationsPage";
 import { ToastProvider } from "../components/common/Toast";
 import * as applicationApi from "../api/application";
-import type { Application } from "../api/application";
+import type { Application, ApplicationListQuery } from "../api/application";
+import { LIST_PAGE_SIZE } from "../hooks/useCursorList";
 
 vi.mock("../api/application");
 
@@ -35,25 +36,55 @@ const rowCompanies = () =>
     .slice(1) // 헤더 행 제외
     .map((row) => within(row).getAllByRole("cell")[0]!.textContent);
 
+const STATUS_COUNTS = { APPLIED: 0, DOCUMENT_PASS: 1, INTERVIEW: 1, FINAL_PASS: 1, REJECTED: 0 };
+
+/** 서버처럼 검색어(회사명·포지션·메모, 대소문자 무시)·단계로 걸러서 돌려준다 */
+const serveApplications = async (params: ApplicationListQuery = {}) => {
+  const q = params.q?.toLowerCase();
+  const rows = APPLICATIONS.filter(
+    (a) =>
+      (!q || [a.companyName, a.position, a.memo ?? ""].some((field) => field.toLowerCase().includes(q))) &&
+      (!params.status || a.status === params.status),
+  );
+  return { success: true as const, data: rows, nextCursor: null };
+};
+
+const lastListParams = () => vi.mocked(applicationApi.getApplications).mock.calls.at(-1)?.[0];
+
 describe("ApplicationsPage - 검색·필터·보기 전환", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
-    vi.mocked(applicationApi.getApplications).mockResolvedValue({ success: true, data: APPLICATIONS });
+    vi.mocked(applicationApi.getApplications).mockImplementation(serveApplications);
+    vi.mocked(applicationApi.getApplicationStatusCounts).mockResolvedValue({ success: true, data: STATUS_COUNTS });
   });
 
-  it("검색어로 회사명·포지션·메모를 대소문자 구분 없이 거른다", async () => {
+  it("첫 화면은 조건 없이 한 페이지(limit)만 요청하고, 단계 버튼에는 서버가 센 전체 건수를 보여준다", async () => {
+    renderPage();
+    await screen.findByText("네오테크");
+
+    expect(lastListParams()).toEqual({ limit: LIST_PAGE_SIZE });
+    const filters = screen.getByRole("group", { name: "전형 단계 필터" });
+    expect(within(filters).getByRole("button", { name: /^전체/ })).toHaveTextContent("3");
+    expect(within(filters).getByRole("button", { name: /^면접/ })).toHaveTextContent("1");
+    expect(within(filters).getByRole("button", { name: /^지원/ })).toHaveTextContent("0");
+  });
+
+  it("검색어는 입력이 멈춘 뒤 서버로 보내고, 결과만 보여준다", async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText("네오테크");
 
-    await user.type(screen.getByLabelText("지원 내역 검색"), "react");
+    await user.type(screen.getByLabelText("지원 내역 검색"), "  react ");
 
-    expect(rowCompanies()).toEqual(["스텔라소프트"]);
+    await waitFor(() => expect(rowCompanies()).toEqual(["스텔라소프트"]));
+    expect(lastListParams()).toEqual({ q: "react", limit: LIST_PAGE_SIZE });
+    // 글자마다 요청하지 않는다 (첫 조회 + 검색 1번)
+    expect(vi.mocked(applicationApi.getApplications).mock.calls).toHaveLength(2);
     expect(screen.getByText("1건")).toBeInTheDocument();
   });
 
-  it("단계 필터를 누르면 그 단계만 보이고, 다시 누르면 전체로 돌아간다", async () => {
+  it("단계 필터를 누르면 그 단계로 조회하고, 다시 누르면 전체로 돌아간다", async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText("네오테크");
@@ -63,10 +94,11 @@ describe("ApplicationsPage - 검색·필터·보기 전환", () => {
 
     await user.click(interview);
     expect(interview).toHaveAttribute("aria-pressed", "true");
-    expect(rowCompanies()).toEqual(["네오테크"]);
+    await waitFor(() => expect(rowCompanies()).toEqual(["네오테크"]));
+    expect(lastListParams()).toEqual({ status: "INTERVIEW", limit: LIST_PAGE_SIZE });
 
     await user.click(interview);
-    expect(rowCompanies()).toHaveLength(3);
+    await waitFor(() => expect(rowCompanies()).toHaveLength(3));
   });
 
   it("결과가 없으면 안내와 필터 초기화 버튼을 보여주고, 초기화하면 전체 목록으로 돌아간다", async () => {
@@ -75,11 +107,50 @@ describe("ApplicationsPage - 검색·필터·보기 전환", () => {
     await screen.findByText("네오테크");
 
     await user.type(screen.getByLabelText("지원 내역 검색"), "없는회사");
-    expect(screen.getByText("조건에 맞는 지원 내역이 없습니다")).toBeInTheDocument();
+    expect(await screen.findByText("조건에 맞는 지원 내역이 없습니다")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "필터 초기화" }));
-    expect(rowCompanies()).toHaveLength(3);
+    await waitFor(() => expect(rowCompanies()).toHaveLength(3));
     expect(screen.getByLabelText("지원 내역 검색")).toHaveValue("");
+  });
+
+  it("다음 페이지가 있으면 더 보기로 이어서 받아 아래에 붙인다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(applicationApi.getApplications)
+      .mockResolvedValueOnce({ success: true, data: APPLICATIONS.slice(0, 2), nextCursor: "cursor-2" })
+      .mockResolvedValueOnce({ success: true, data: APPLICATIONS.slice(2), nextCursor: null });
+    renderPage();
+    await screen.findByText("네오테크");
+    expect(screen.getByText("2건 이상")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "더 보기" }));
+
+    await waitFor(() => expect(rowCompanies()).toEqual(["네오테크", "블루웨이브", "스텔라소프트"]));
+    expect(lastListParams()).toEqual({ limit: LIST_PAGE_SIZE, cursor: "cursor-2" });
+    expect(screen.queryByRole("button", { name: "더 보기" })).not.toBeInTheDocument();
+  });
+
+  it("다음 페이지를 못 받으면 받은 목록은 두고 다시 시도 버튼을 보여준다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(applicationApi.getApplications)
+      .mockResolvedValueOnce({ success: true, data: APPLICATIONS.slice(0, 2), nextCursor: "cursor-2" })
+      .mockRejectedValueOnce(new Error("network"));
+    renderPage();
+    await screen.findByText("네오테크");
+
+    await user.click(screen.getByRole("button", { name: "더 보기" }));
+
+    expect(await screen.findByText("다음 목록을 불러오지 못했습니다.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "다시 시도" })).toBeInTheDocument();
+    expect(rowCompanies()).toEqual(["네오테크", "블루웨이브"]);
+  });
+
+  it("첫 조회가 실패하면 오류 화면과 다시 시도 버튼을 보여준다", async () => {
+    vi.mocked(applicationApi.getApplications).mockRejectedValue(new Error("network"));
+    renderPage();
+
+    expect(await screen.findByText("데이터를 불러오지 못했습니다")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "다시 시도" })).toBeInTheDocument();
   });
 
   it("칸반 보기로 바꾸면 단계별 열이 보이고, 선택한 보기를 브라우저에 기억한다", async () => {
@@ -97,7 +168,7 @@ describe("ApplicationsPage - 검색·필터·보기 전환", () => {
   });
 
   it("지원 내역이 없으면 첫 지원 추가 안내를 보여준다", async () => {
-    vi.mocked(applicationApi.getApplications).mockResolvedValue({ success: true, data: [] });
+    vi.mocked(applicationApi.getApplications).mockResolvedValue({ success: true, data: [], nextCursor: null });
     renderPage();
 
     expect(await screen.findByText("아직 지원 내역이 없습니다")).toBeInTheDocument();
@@ -109,7 +180,8 @@ describe("ApplicationsPage - 삭제 확인", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
-    vi.mocked(applicationApi.getApplications).mockResolvedValue({ success: true, data: APPLICATIONS });
+    vi.mocked(applicationApi.getApplications).mockResolvedValue({ success: true, data: APPLICATIONS, nextCursor: null });
+    vi.mocked(applicationApi.getApplicationStatusCounts).mockResolvedValue({ success: true, data: STATUS_COUNTS });
     vi.mocked(applicationApi.deleteApplication).mockResolvedValue({ success: true });
   });
 

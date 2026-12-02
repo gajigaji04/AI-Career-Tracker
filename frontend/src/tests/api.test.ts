@@ -211,6 +211,29 @@ describe("API 모듈", () => {
     expect(result).toEqual(BODY);
   });
 
+  it.each([
+    ["getStudies", () => studyApi.getStudies({ q: "ts", from: "2026-11-01", to: "2026-11-30", limit: 20, cursor: "c1" }), "/studies", { q: "ts", from: "2026-11-01", to: "2026-11-30", limit: 20, cursor: "c1" }],
+    ["getProjects", () => projectApi.getProjects({ techStack: "React", limit: 20 }), "/projects", { techStack: "React", limit: 20 }],
+    ["getApplications", () => applicationApi.getApplications({ status: "INTERVIEW", q: "카카오" }), "/applications", { status: "INTERVIEW", q: "카카오" }],
+  ] as const)("%s 는 검색·필터·페이지 조건을 쿼리로 보낸다", async (_name, call, url, params) => {
+    await call();
+
+    const config = requests.at(-1)!;
+    expect(config.method).toBe("get");
+    expect(config.url).toBe(url);
+    expect(config.params).toEqual(params);
+  });
+
+  it.each([
+    ["getProjectTechStacks", () => projectApi.getProjectTechStacks(), "/projects/tech-stacks"],
+    ["getApplicationStatusCounts", () => applicationApi.getApplicationStatusCounts(), "/applications/status-counts"],
+  ] as const)("%s → GET %s", async (_name, call, url) => {
+    const result = await call();
+
+    expect(lastRequest()).toEqual({ method: "GET", url, body: undefined });
+    expect(result).toEqual(BODY);
+  });
+
   it("getJobPostings 는 검색어·정렬을 쿼리로 보내고, 빈 검색어는 보내지 않는다", async () => {
     await jobPostingApi.getJobPostings({ q: "react", sort: "deadline" });
     expect(requests.at(-1)!.url).toBe("/job-postings");

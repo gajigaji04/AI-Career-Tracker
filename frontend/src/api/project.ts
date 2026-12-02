@@ -1,5 +1,5 @@
 import { api } from "./axios";
-import type { ApiMessage, ApiResponse } from "../types/api";
+import type { ApiListResponse, ApiMessage, ApiResponse, ListQuery } from "../types/api";
 
 export type Project = {
   id: string;
@@ -23,8 +23,20 @@ export type CreateProjectInput = {
 
 export type UpdateProjectInput = Partial<CreateProjectInput>;
 
-export const getProjects = async () => {
-  const res = await api.get<ApiResponse<Project[]>>("/projects");
+/** techStack 은 정확히 일치하는 스택 하나 */
+export type ProjectListQuery = ListQuery & {
+  techStack?: string;
+};
+
+/** 등록일 최신순. q 는 제목·설명 검색 */
+export const getProjects = async (params: ProjectListQuery = {}) => {
+  const res = await api.get<ApiListResponse<Project>>("/projects", { params });
+  return res.data;
+};
+
+/** 내 프로젝트에 쓰인 기술 스택 (필터 선택지) */
+export const getProjectTechStacks = async () => {
+  const res = await api.get<ApiResponse<string[]>>("/projects/tech-stacks");
   return res.data;
 };
 

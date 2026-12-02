@@ -13,6 +13,7 @@ vi.mock("../prisma/prisma", () => ({
     application: {
       create: vi.fn(),
       findMany: vi.fn(),
+      groupBy: vi.fn(),
       findFirst: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -27,6 +28,7 @@ import { prisma } from "../prisma/prisma";
 import {
   createApplication,
   getApplications,
+  getStatusCounts,
   getApplicationById,
   updateApplication,
   deleteApplication,
@@ -129,17 +131,35 @@ describe("ApplicationService", () => {
   });
 
   // ── getApplications() ──────────────────────────────────────────────────────
+  describe("getStatusCounts()", () => {
+    it("내 지원 내역을 단계별로 세고, 없는 단계는 0 으로 채운다", async () => {
+      vi.mocked(prisma.application.groupBy).mockResolvedValue([
+        { status: "APPLIED", _count: { _all: 3 } },
+        { status: "INTERVIEW", _count: { _all: 1 } },
+      ] as never);
+
+      const result = await getStatusCounts(USER_ID);
+
+      expect(result).toEqual({ APPLIED: 3, DOCUMENT_PASS: 0, INTERVIEW: 1, FINAL_PASS: 0, REJECTED: 0 });
+      expect(prisma.application.groupBy).toHaveBeenCalledWith({
+        by: ["status"],
+        where: { userId: USER_ID },
+        _count: { _all: true },
+      });
+    });
+  });
+
   describe("getApplications()", () => {
-    it("해당 유저의 지원 내역을 지원일 최신순으로 반환해야 한다", async () => {
+    it("limit 이 없으면 전체를 지원일 최신순 → id 순으로 반환하고 nextCursor 는 null 이다", async () => {
       const fakeList = [fakeApplication];
       mockApplication.findMany.mockResolvedValue(fakeList as never);
 
       const result = await getApplications(USER_ID);
 
-      expect(result).toEqual(fakeList);
+      expect(result).toEqual({ items: fakeList, nextCursor: null });
       expect(mockApplication.findMany).toHaveBeenCalledWith({
-        where: { userId: USER_ID },
-        orderBy: { appliedAt: "desc" },
+        where: { userId: USER_ID, AND: [] },
+        orderBy: [{ appliedAt: "desc" }, { id: "desc" }],
       });
     });
 
@@ -148,7 +168,34 @@ describe("ApplicationService", () => {
 
       const result = await getApplications(USER_ID);
 
-      expect(result).toEqual([]);
+      expect(result).toEqual({ items: [], nextCursor: null });
+    });
+
+    it("검색어(회사명·직무)·단계·cursor 조건과 limit + 1 개 조회", async () => {
+      mockApplication.findMany.mockResolvedValue([fakeApplication] as never);
+      const cursor = { value: new Date("2026-07-01"), id: "app-9" };
+
+      const result = await getApplications(USER_ID, { q: "네이버", status: "INTERVIEW", cursor, limit: 20 });
+
+      const contains = { contains: "네이버", mode: "insensitive" };
+      expect(mockApplication.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: USER_ID,
+          AND: [
+            { OR: [{ companyName: contains }, { position: contains }, { memo: contains }] },
+            { status: "INTERVIEW" },
+            {
+              OR: [
+                { appliedAt: { lt: new Date("2026-07-01") } },
+                { appliedAt: new Date("2026-07-01"), id: { lt: "app-9" } },
+              ],
+            },
+          ],
+        },
+        orderBy: [{ appliedAt: "desc" }, { id: "desc" }],
+        take: 21,
+      });
+      expect(result).toEqual({ items: [fakeApplication], nextCursor: null });
     });
   });
 

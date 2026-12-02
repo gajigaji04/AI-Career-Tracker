@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { dateString } from "./common";
+import { listQueryShape } from "./listQuery";
 
 const statusSchema = z.enum(["APPLIED", "DOCUMENT_PASS", "INTERVIEW", "FINAL_PASS", "REJECTED"]);
 
@@ -27,6 +28,14 @@ export const updateApplicationSchema = z
   .strict();
 
 export type UpdateApplicationDto = z.infer<typeof updateApplicationSchema>;
+
+/** GET /applications?cursor=&limit=&q=&status= */
+export const applicationListQuerySchema = z.object({
+  ...listQueryShape,
+  status: statusSchema.optional(),
+});
+
+export type ApplicationListQuery = z.infer<typeof applicationListQuerySchema>;
 
 // ── 면접 일정 ──────────────────────────────────────────────────────────────
 

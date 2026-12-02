@@ -70,8 +70,11 @@
 - 학습 기록 CRUD (제목, 내용, 카테고리, 학습 시간, 학습한 날짜)
 - 프로젝트 CRUD (제목, 설명, 기술 스택, GitHub/배포 링크)
 - 지원 현황 CRUD (회사명, 포지션, 진행 상태 5단계, 공고 마감일(선택), 메모)
+- 세 목록 모두 서버 검색(대소문자 무시, 입력이 멈춘 뒤 요청)·필터와 cursor 페이지네이션("더 보기", 20건씩)
+  - 학습 기록: 제목·내용·카테고리 검색, 기간 필터(전체 / 최근 7일 / 이번 달 / 최근 3개월), 학습 날짜 최신순
+  - 프로젝트: 제목·설명 검색, 기술 스택 필터(내 프로젝트에 쓰인 스택), 등록일 최신순
 - 지원 내역 상세 — 단계 변경 기록(생성 시 최초 단계부터, 단계를 바꿀 때마다 이전·새 단계·메모·시각) 타임라인, 면접 일정 여러 건(차수·유형·일시·장소·메모) 추가·수정·삭제
-- 지원 현황 표 / 칸반 보기 전환, 회사명·포지션·메모 검색, 전형 단계 필터 (단계별 건수 표시)
+- 지원 현황 표 / 칸반 보기 전환, 회사명·포지션·메모 검색, 전형 단계 필터 (단계별 건수는 서버에서 집계), 지원일 최신순
 
 ### 채용 공고 관리 · AI 적합도 분석
 
@@ -153,7 +156,7 @@
 - **공통 레이아웃:** 앱 화면은 `RootLayout`(사이드바 + 모바일 상단바 + 본문 최대 폭 1200px, 본문 건너뛰기 링크), 인증 화면은 `AuthLayout`(상단 로고 + 가운데 카드, 로그인 계열 460px · 회원가입 640px). 메뉴는 `navItems.ts` 한 곳에서 정의
 - **폰트:** Pretendard Variable 을 유니코드 범위별 분할 파일(dynamic subset)로 불러와 화면에 쓰인 글자 조각만 내려받음, `font-display: swap`
 - **아이콘:** 외부 라이브러리 없이 공통 `Icon` 컴포넌트(라인 SVG)로 통일
-- **공통 컴포넌트:** Button · Input · PasswordInput · Select · Badge · Card · Table · Modal · PageHeader · EmptyState · PageState · SegmentedControl · Toast
+- **공통 컴포넌트:** Button · Input · PasswordInput · Select · Badge · Card · Table · Modal · PageHeader · EmptyState · PageState · SegmentedControl · LoadMore("더 보기") · Toast
 - **상태 화면:** 로딩 / 오류(다시 시도) / 빈 데이터(다음 행동 버튼)를 모든 목록 화면에 적용
 - **접근성:** 라벨-입력 연결, 키보드 포커스 링, 아이콘 버튼 `aria-label`, `prefers-reduced-motion` 대응, 숫자 지표 `tabular-nums`
 
@@ -440,11 +443,13 @@ erDiagram
 | PATCH | `/auth/me` | 프로필 수정 (이름·닉네임·희망 직무·경력·관심 스택) | ✓ |
 | PATCH | `/auth/me/password` | 비밀번호 변경 (현재 비밀번호 확인, 다른 기기 Refresh Token 무효화) | ✓ |
 | DELETE | `/auth/me` | 회원 탈퇴 (비밀번호 재확인, 연결 데이터·이력서 파일 삭제) | ✓ |
-| GET / POST | `/studies` | 학습 기록 목록 조회 / 생성 | ✓ |
+| GET / POST | `/studies` | 학습 기록 목록 조회(`cursor`·`limit`·`q`·`from`·`to`) / 생성 | ✓ |
 | PATCH / DELETE | `/studies/:id` | 학습 기록 수정 / 삭제 | ✓ |
-| GET / POST | `/projects` | 프로젝트 목록 조회 / 생성 | ✓ |
+| GET / POST | `/projects` | 프로젝트 목록 조회(`cursor`·`limit`·`q`·`techStack`) / 생성 | ✓ |
+| GET | `/projects/tech-stacks` | 내 프로젝트에 쓰인 기술 스택 목록 (필터 선택지) | ✓ |
 | PATCH / DELETE | `/projects/:id` | 프로젝트 수정 / 삭제 | ✓ |
-| GET / POST | `/applications` | 지원 현황 목록 조회 / 생성 | ✓ |
+| GET / POST | `/applications` | 지원 현황 목록 조회(`cursor`·`limit`·`q`·`status`) / 생성 | ✓ |
+| GET | `/applications/status-counts` | 단계별 지원 내역 수 | ✓ |
 | GET / PATCH / DELETE | `/applications/:id` | 지원 현황 상세 / 수정(단계가 바뀌면 변경 기록 추가) / 삭제 | ✓ |
 | GET | `/applications/:id/history` | 단계 변경 기록 (오래된 순) | ✓ |
 | GET / POST | `/applications/:id/interviews` | 면접 일정 목록 / 추가 | ✓ |
@@ -740,10 +745,11 @@ Vercel/Render 같은 더 쉬운 선택지가 있었지만, "배포해봤다"라�
 - **공용 컴포넌트로 중복 제거** — 로딩/에러 UI(`PageState`), select(`Select`), 스피너(`Spinner`)를 페이지마다 새로 만들지 않고 공용화
 - **라우트 단위 코드 스플리팅** — 페이지 컴포넌트를 `React.lazy` 로 분리해 첫 화면에 필요한 번들만 로드
 - **대시보드 집계 병렬화** — 서로 독립적인 count 쿼리 3개를 `Promise.all` 로 동시에 실행
+- **목록 cursor 페이지네이션** — 학습·프로젝트·지원 내역을 "정렬 시각 → id" 순서로 고정하고 `(userId, 정렬 시각, id)` 인덱스를 두어, 정렬 값이 같은 행이 페이지 경계에 걸려도 중복·누락 없이 다음 페이지를 이어 받음 (offset 처럼 앞 페이지를 다시 세지 않음)
 
 **아직 못한 것 (의도적으로 숨기지 않음)**:
 
-- 목록 조회에 페이지네이션 없음 — 데이터가 아직 적어 체감 문제는 없지만, 학습 기록/지원 현황이 많아지면 필요
+- 대시보드의 단계별 차트·최근 지원 5건은 아직 지원 내역 전체를 받아 화면에서 계산 — 데이터가 많아지면 서버 집계로 옮겨야 함 (AI 화면의 지원 내역 선택 목록도 전체 조회)
 
 ---
 
@@ -899,7 +905,7 @@ flowchart TD
 - [ ] 인증서 자동 갱신 정상 동작 여부 실제 검증 (`certbot renew --dry-run`) — [docs/SSL.md](docs/SSL.md)
 - [x] 프론트엔드: 동시 401 시 토큰 갱신 요청 1회로 공유, 라우트 가드, API 응답 타입화, 커버리지 리포트
 - [x] 비밀번호 변경·회원 탈퇴
-- [ ] 목록 조회 페이지네이션
+- [x] 목록 조회 페이지네이션·검색·필터 (학습 기록·프로젝트·지원 현황)
 
 ---
 
