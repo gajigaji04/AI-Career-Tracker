@@ -150,10 +150,10 @@ describe("AuthLayout - 인증 화면 레이아웃", () => {
     );
 
     expect(within(screen.getByRole("main")).getByRole("form", { name: "로그인 폼" })).toBeInTheDocument();
-    // 데스크톱 브랜드 패널 + 모바일 상단 로고 두 곳
+    // 왼쪽 브랜드 패널 없이 상단 로고 하나만 두고, 홈으로 간다
     const brandLinks = screen.getAllByRole("link", { name: "CareerHub" });
-    expect(brandLinks).toHaveLength(2);
-    brandLinks.forEach((link) => expect(link).toHaveAttribute("href", "/"));
-    expect(screen.getByText("지원 현황 관리")).toBeInTheDocument();
+    expect(brandLinks).toHaveLength(1);
+    expect(within(screen.getByRole("banner")).getByRole("link", { name: "CareerHub" })).toHaveAttribute("href", "/");
+    expect(screen.queryByText("지원 현황 관리")).not.toBeInTheDocument();
   });
 });

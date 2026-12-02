@@ -45,7 +45,10 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>, overrides
   await user.type(screen.getByPlaceholderText("다른 사용자에게 보일 이름"), "닉네임");
 }
 
-describe("RegisterPage - 유효성 검증", () => {
+// 입력 칸이 많아 테스트 하나가 1초 넘게 걸린다. 전체 병렬 실행 때 기본 5초를 넘기지 않게 늘린다
+const SLOW_FORM_TIMEOUT = 15_000;
+
+describe("RegisterPage - 유효성 검증", { timeout: SLOW_FORM_TIMEOUT }, () => {
   beforeEach(() => {
     vi.resetAllMocks();
   });
@@ -120,7 +123,7 @@ describe("RegisterPage - 유효성 검증", () => {
   });
 });
 
-describe("RegisterPage - 입력 도움 UI", () => {
+describe("RegisterPage - 입력 도움 UI", { timeout: SLOW_FORM_TIMEOUT }, () => {
   beforeEach(() => {
     vi.resetAllMocks();
   });

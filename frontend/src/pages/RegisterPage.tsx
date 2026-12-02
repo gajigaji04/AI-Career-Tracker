@@ -114,7 +114,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <AuthLayout>
+    <AuthLayout wide>
       <div className={styles.card}>
         <div className={styles.header}>
           <h1 className={styles.title}>회원가입</h1>
