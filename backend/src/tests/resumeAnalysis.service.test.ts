@@ -1,14 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { mockCreate, mockS3Send, mockExtract, tx } = vi.hoisted(() => ({
-  mockCreate: vi.fn(),
-  mockS3Send: vi.fn(),
-  mockExtract: vi.fn(),
-  tx: {
-    $queryRaw: vi.fn(),
-    resumeAnalysis: { updateMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-  },
-}));
+const { mockCreate, mockS3Send, mockExtract, usage, tx } = vi.hoisted(() => {
+  const usage = { count: vi.fn(), create: vi.fn(), updateMany: vi.fn(), groupBy: vi.fn() };
+  return {
+    mockCreate: vi.fn(),
+    mockS3Send: vi.fn(),
+    mockExtract: vi.fn(),
+    usage,
+    tx: {
+      $queryRaw: vi.fn(),
+      resumeAnalysis: { updateMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+      aiUsage: usage,
+    },
+  };
+});
 
 vi.mock("groq-sdk", () => ({
   default: vi.fn().mockImplementation(function MockGroq(this: unknown) {
@@ -29,6 +34,7 @@ vi.mock("../prisma/prisma", () => ({
     resume: { findFirst: vi.fn() },
     jobPosting: { findFirst: vi.fn() },
     resumeAnalysis: { update: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
+    aiUsage: usage,
     $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
   },
 }));
@@ -108,6 +114,10 @@ describe("ResumeAnalysisService", () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
+    // 기본: 오늘 사용 0회, 사용량 행 생성 성공
+    usage.count.mockResolvedValue(0);
+    usage.create.mockResolvedValue({ id: "usage-1" });
+    usage.updateMany.mockResolvedValue({ count: 1 });
   });
 
   afterEach(() => {

@@ -1,8 +1,10 @@
 import Groq from "groq-sdk";
+import type { AiFeature } from "@prisma/client";
 import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import { logger } from "../config/logger";
 import { buildCandidateBlock, sanitizeForPrompt } from "./promptContext";
+import { finishAiUsage, reserveAiUsage, type CompletionUsage } from "./aiUsage.service";
 
 // SDK 기본값(60초 타임아웃 · 재시도 2회)이면 최악의 경우 응답까지 몇 분이 걸려
 // Nginx proxy_read_timeout(기본 60초)을 넘긴다. 25초 × (1 + 재시도 1회)로 제한.
@@ -28,34 +30,64 @@ interface CompletionOptions {
 // Groq 호출만 감싸서 외부 API 실패(타임아웃·rate limit·5xx·네트워크)를 502 로 변환.
 // DB 에러 등 다른 실패는 감싸지 않으므로 그대로 전달된다.
 // 문자열을 넘기면 user 메시지 하나로 보낸다 (지시문과 외부 입력을 나눌 때는 메시지 배열 사용).
+// 응답 본문과 함께 토큰 사용량(없으면 null)을 돌려준다.
 export const requestCompletion = async (
   input: string | ChatMessage[],
   maxTokens: number,
   options: CompletionOptions = {},
-) => {
-  let content: string | null | undefined;
+): Promise<{ content: string; usage: CompletionUsage | null }> => {
+  let completion: Awaited<ReturnType<typeof client.chat.completions.create>>;
   const messages: ChatMessage[] = typeof input === "string" ? [{ role: "user", content: input }] : input;
 
   try {
-    const completion = await client.chat.completions.create({
+    completion = await client.chat.completions.create({
       model: MODEL,
       max_tokens: maxTokens,
       messages,
       ...(options.json ? { response_format: { type: "json_object" as const } } : {}),
     });
-    content = completion.choices[0]?.message?.content;
   } catch (err) {
     logger.error({ err }, "Groq API request failed");
     throw new AppError(AI_UNAVAILABLE_MESSAGE, 502);
   }
 
+  const content = completion.choices[0]?.message?.content;
   // 빈 응답은 저장하지 않는다 (빈 분석 결과가 누적되는 것 방지)
   if (!content?.trim()) {
     logger.error("Groq API returned empty content");
     throw new AppError(AI_UNAVAILABLE_MESSAGE, 502);
   }
 
-  return content;
+  const usage: CompletionUsage | null = completion.usage
+    ? {
+        promptTokens: completion.usage.prompt_tokens ?? null,
+        completionTokens: completion.usage.completion_tokens ?? null,
+      }
+    : null;
+
+  return { content, usage };
+};
+
+/**
+ * 기능별 일일 한도를 확인한 뒤 AI 를 호출하고 결과를 사용량 기록에 남긴다.
+ * 한도 초과면 429 를 던지고 외부 호출은 하지 않는다. 호출을 시작한 요청은 실패해도 횟수에 포함된다.
+ */
+export const meteredCompletion = async (
+  userId: string,
+  feature: AiFeature,
+  input: string | ChatMessage[],
+  maxTokens: number,
+  options: CompletionOptions = {},
+): Promise<string> => {
+  const usageId = await reserveAiUsage(userId, feature);
+  try {
+    const { content, usage } = await requestCompletion(input, maxTokens, options);
+    await finishAiUsage(usageId, "SUCCEEDED", usage);
+    return content;
+  } catch (err) {
+    await finishAiUsage(usageId, "FAILED");
+    throw err;
+  }
 };
 
 const COVER_LETTER_SYSTEM_PROMPT = `당신은 개발자 취업을 돕는 커리어 코치입니다. 지원 정보와 지원자 정보를 바탕으로 한국어 자기소개서 초안을 작성합니다.
@@ -122,7 +154,9 @@ export const generateCoverLetter = async (
   const application = await findOwnedApplication(userId, applicationId);
   const candidateBlock = await buildCandidateBlock(userId, { includeName: true });
 
-  const content = await requestCompletion(
+  const content = await meteredCompletion(
+    userId,
+    "COVER_LETTER",
     buildApplicationMessages(
       COVER_LETTER_SYSTEM_PROMPT,
       application,
@@ -144,7 +178,9 @@ export const generateInterviewQuestions = async (
   const application = await findOwnedApplication(userId, applicationId);
   const candidateBlock = await buildCandidateBlock(userId);
 
-  const content = await requestCompletion(
+  const content = await meteredCompletion(
+    userId,
+    "INTERVIEW_QUESTIONS",
     buildApplicationMessages(
       INTERVIEW_SYSTEM_PROMPT,
       application,

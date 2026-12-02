@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import { logger } from "../config/logger";
-import { requestCompletion, type ChatMessage } from "./ai.service";
+import { meteredCompletion, type ChatMessage } from "./ai.service";
 import { findOwnedJobPosting, lockOwnedJobPosting } from "./jobPosting.service";
 import { JOB_POSTING_CONTENT_MAX } from "../validations/jobPosting.validation";
 import { buildCandidateBlock, sanitizeForPrompt } from "./promptContext";
@@ -146,7 +146,9 @@ export const analyzeJobFit = async (userId: string, jobPostingId: string) => {
 
   try {
     const candidateBlock = await buildCandidateBlock(userId);
-    const raw = await requestCompletion(buildFitMessages(posting, candidateBlock), MAX_TOKENS, { json: true });
+    const raw = await meteredCompletion(userId, "JOB_FIT", buildFitMessages(posting, candidateBlock), MAX_TOKENS, {
+      json: true,
+    });
 
     const result = parseFitResult(raw);
     if (!result) {
@@ -159,8 +161,11 @@ export const analyzeJobFit = async (userId: string, jobPostingId: string) => {
       data: { status: "COMPLETED", ...result, completedAt: new Date() },
     });
   } catch (err) {
+    // 502(AI 실패)·429(일일 한도)는 사용자에게 보여 줄 수 있는 메시지를 그대로 기록한다
     const message =
-      err instanceof AppError && err.statusCode === 502 ? err.message : ANALYSIS_FAILED_MESSAGE;
+      err instanceof AppError && (err.statusCode === 502 || err.statusCode === 429)
+        ? err.message
+        : ANALYSIS_FAILED_MESSAGE;
     await markFailed(message);
     throw err;
   }

@@ -16,6 +16,12 @@ vi.mock("../prisma/prisma", () => ({
     aiAnalysis: {
       deleteMany: vi.fn(),
     },
+    aiUsage: {
+      groupBy: vi.fn(),
+      count: vi.fn(),
+      create: vi.fn(),
+      updateMany: vi.fn(),
+    },
     study: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
@@ -695,6 +701,37 @@ describe("POST /ai/cover-letter — AI 라우트도 다른 라우트와 동일�
 
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
+  });
+});
+
+describe("GET /ai/usage — 오늘의 기능별 사용량", () => {
+  const mockAiUsage = vi.mocked(prisma.aiUsage);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("인증 없이는 401이다", async () => {
+    const res = await request(app).get("/ai/usage");
+    expect(res.status).toBe(401);
+    expect(mockAiUsage.groupBy).not.toHaveBeenCalled();
+  });
+
+  it("기능별 사용 횟수와 남은 횟수, 한도, 초기화 시각을 돌려준다", async () => {
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+    mockAiUsage.groupBy.mockResolvedValue([{ feature: "JOB_FIT", _count: { _all: 2 } }] as never);
+
+    const res = await request(app)
+      .get("/ai/usage")
+      .set("Cookie", [`accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`]);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.limit).toBe(10);
+    expect(typeof res.body.data.resetsAt).toBe("string");
+    expect(res.body.data.features).toContainEqual({ feature: "JOB_FIT", used: 2, remaining: 8 });
+    expect(res.body.data.features).toContainEqual({ feature: "COVER_LETTER", used: 0, remaining: 10 });
+    expect(mockAiUsage.groupBy).toHaveBeenCalledWith(expect.objectContaining({ by: ["feature"] }));
   });
 });
 
