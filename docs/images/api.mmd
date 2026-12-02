@@ -49,7 +49,7 @@ graph LR
 
     subgraph Auth["Auth /auth"]
         A1["POST /register · /login · /refresh · /logout"]
-        A2["GET · PATCH /me"]
+        A2["GET · PATCH · DELETE /me · PATCH /me/password"]
         A3["POST /forgot-password · /reset-password"]
         A4["POST /find-email/request · /find-email/verify"]
     end

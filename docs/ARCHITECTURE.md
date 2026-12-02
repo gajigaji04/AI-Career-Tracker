@@ -38,7 +38,7 @@ Browser ──HTTPS──▶ Nginx (frontend 컨테이너, 443)
 | --- | --- |
 | EC2 (Ubuntu) | `docker-compose.yml` 로 frontend(Nginx) · backend(Express) 컨테이너 실행 |
 | RDS (PostgreSQL) | private subnet — EC2 에서만 접근 |
-| S3 | 이력서 저장, 퍼블릭 액세스 차단, 다운로드는 5분 서명 URL |
+| S3 | 이력서 저장, 퍼블릭 액세스 차단, 다운로드는 5분 서명 URL. 회원 탈퇴 시 DB 커밋 뒤 삭제 (실패는 로그만) |
 | Let's Encrypt | 인증서는 Docker volume 에 저장, Nginx 가 SSL 종료 — [SSL.md](./SSL.md) |
 | Docker Hub | backend / frontend 이미지 저장소 |
 
