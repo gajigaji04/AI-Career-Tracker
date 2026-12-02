@@ -17,6 +17,7 @@ import { prisma } from "../prisma/prisma";
 import {
   createProject,
   getProjects,
+  getProjectTechStacks,
   getProjectById,
   updateProject,
   deleteProject,
@@ -95,16 +96,16 @@ describe("ProjectService", () => {
 
   // ── getProjects() ──────────────────────────────────────────────────────────
   describe("getProjects()", () => {
-    it("해당 유저의 프로젝트 목록을 최신순으로 반환해야 한다", async () => {
+    it("limit 이 없으면 전체를 등록일 최신순 → id 순으로 반환하고 nextCursor 는 null 이다", async () => {
       const fakeList = [fakeProject];
       mockProject.findMany.mockResolvedValue(fakeList as never);
 
       const result = await getProjects(USER_ID);
 
-      expect(result).toEqual(fakeList);
+      expect(result).toEqual({ items: fakeList, nextCursor: null });
       expect(mockProject.findMany).toHaveBeenCalledWith({
-        where: { userId: USER_ID },
-        orderBy: { createdAt: "desc" },
+        where: { userId: USER_ID, AND: [] },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       });
     });
 
@@ -113,7 +114,62 @@ describe("ProjectService", () => {
 
       const result = await getProjects(USER_ID);
 
-      expect(result).toEqual([]);
+      expect(result).toEqual({ items: [], nextCursor: null });
+    });
+
+    it("검색어(제목·설명)·기술 스택·cursor 조건과 limit + 1 개 조회", async () => {
+      const createdAt = new Date("2026-12-01T03:00:00.000Z");
+      mockProject.findMany.mockResolvedValue([
+        { ...fakeProject, id: "p-2", createdAt },
+        { ...fakeProject, id: "p-1", createdAt },
+      ] as never);
+
+      const result = await getProjects(USER_ID, {
+        q: "career",
+        techStack: "React",
+        cursor: { value: new Date("2026-12-02T00:00:00.000Z"), id: "p-9" },
+        limit: 1,
+      });
+
+      const contains = { contains: "career", mode: "insensitive" };
+      expect(mockProject.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: USER_ID,
+          AND: [
+            { OR: [{ title: contains }, { description: contains }] },
+            { techStack: { has: "React" } },
+            {
+              OR: [
+                { createdAt: { lt: new Date("2026-12-02T00:00:00.000Z") } },
+                { createdAt: new Date("2026-12-02T00:00:00.000Z"), id: { lt: "p-9" } },
+              ],
+            },
+          ],
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 2,
+      });
+      expect(result.items.map((p) => p.id)).toEqual(["p-2"]);
+      expect(result.nextCursor).not.toBeNull();
+    });
+  });
+
+  // ── getProjectTechStacks() ─────────────────────────────────────────────────
+  describe("getProjectTechStacks()", () => {
+    it("내 프로젝트의 기술 스택을 중복·빈 값 없이 정렬해서 반환한다", async () => {
+      mockProject.findMany.mockResolvedValue([
+        { techStack: ["TypeScript", "React", " "] },
+        { techStack: ["React ", "express", "Node.js"] },
+        { techStack: [] },
+      ] as never);
+
+      const result = await getProjectTechStacks(USER_ID);
+
+      expect(result).toEqual(["express", "Node.js", "React", "TypeScript"]);
+      expect(mockProject.findMany).toHaveBeenCalledWith({
+        where: { userId: USER_ID },
+        select: { techStack: true },
+      });
     });
   });
 

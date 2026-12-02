@@ -74,17 +74,83 @@ router.post(
  * @swagger
  * /applications:
  *   get:
- *     summary: 지원 내역 목록 조회
+ *     summary: 지원 내역 목록 조회 (검색·단계 필터·cursor 페이지네이션)
+ *     description: 지원일 최신순, 같은 시각은 id 역순
+ *     tags: [Applications]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *         description: 한 페이지 개수. 없으면 조건에 맞는 전체를 반환 (nextCursor 는 null)
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: 이전 응답의 nextCursor. 그 다음 항목부터 반환 (형식이 잘못되면 400)
+ *       - in: query
+ *         name: q
+ *         schema:
+ *           type: string
+ *           maxLength: 100
+ *         description: 회사명·직무·메모 부분 일치 검색, 대소문자 무시
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [APPLIED, DOCUMENT_PASS, INTERVIEW, FINAL_PASS, REJECTED]
+ *         description: 이 지원 단계만
+ *     responses:
+ *       200:
+ *         description: 목록과 다음 페이지 cursor
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data:
+ *                 - id: "app-1"
+ *                   companyName: "카카오"
+ *                   position: "프론트엔드 개발자"
+ *                   status: "INTERVIEW"
+ *                   appliedAt: "2026-12-01T00:00:00.000Z"
+ *               nextCursor: "WyIyMDI2LTEyLTAxVDAwOjAwOjAwLjAwMFoiLCJpZC0xIl0"
+ *       400:
+ *         description: 쿼리 검증 실패 (limit 범위, cursor 형식 등)
+ *       401:
+ *         description: 인증 필요
+ */
+router.get("/", authenticate, applicationController.getApplications);
+
+/**
+ * @swagger
+ * /applications/status-counts:
+ *   get:
+ *     summary: 단계별 지원 내역 수
+ *     description: 검색·필터와 관계없이 내 전체 지원 내역을 단계별로 센다 (없는 단계는 0)
  *     tags: [Applications]
  *     security:
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: 지원 내역 목록 반환
+ *         description: 단계별 건수
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data:
+ *                 APPLIED: 3
+ *                 DOCUMENT_PASS: 2
+ *                 INTERVIEW: 1
+ *                 FINAL_PASS: 0
+ *                 REJECTED: 1
  *       401:
  *         description: 인증 필요
  */
-router.get("/", authenticate, applicationController.getApplications);
+router.get("/status-counts", authenticate, applicationController.getStatusCounts);
 
 /**
  * @swagger

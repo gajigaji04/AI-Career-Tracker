@@ -73,6 +73,9 @@ model Study {
 
   userId     String
   user       User @relation(fields: [userId], references: [id])
+
+  // 목록: 학습 날짜 최신순 + id (cursor 페이지네이션 정렬 기준)
+  @@index([userId, studyDate, id])
 }
 
 enum AiAnalysisType {
@@ -108,6 +111,9 @@ model Project {
 
   userId      String
   user        User @relation(fields: [userId], references: [id])
+
+  // 목록: 등록일 최신순 + id (cursor 페이지네이션 정렬 기준)
+  @@index([userId, createdAt, id])
 }
 
 model Application {
@@ -139,6 +145,8 @@ model Application {
   jobPosting   JobPosting? @relation(fields: [jobPostingId], references: [id], onDelete: SetNull)
 
   @@index([jobPostingId])
+  // 목록: 지원일 최신순 + id (cursor 페이지네이션 정렬 기준)
+  @@index([userId, appliedAt, id])
 }
 
 enum ApplicationStatus {

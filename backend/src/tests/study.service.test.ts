@@ -22,6 +22,7 @@ import {
   updateStudy,
   deleteStudy,
 } from "../services/study.service";
+import { decodeCursor, encodeCursor } from "../services/pagination";
 
 const mockStudy = vi.mocked(prisma.study);
 
@@ -79,16 +80,18 @@ describe("StudyService", () => {
 
   // ── getStudies() ───────────────────────────────────────────────────────────
   describe("getStudies()", () => {
-    it("해당 유저의 학습 기록 목록을 최신순으로 반환해야 한다", async () => {
+    const studyOn = (id: string, date: string) => ({ ...fakeStudy, id, studyDate: new Date(date) });
+
+    it("limit 이 없으면 전체를 학습 날짜 최신순 → id 순으로 반환하고 nextCursor 는 null 이다", async () => {
       const fakeList = [fakeStudy];
       mockStudy.findMany.mockResolvedValue(fakeList as never);
 
       const result = await getStudies(USER_ID);
 
-      expect(result).toEqual(fakeList);
+      expect(result).toEqual({ items: fakeList, nextCursor: null });
       expect(mockStudy.findMany).toHaveBeenCalledWith({
-        where: { userId: USER_ID },
-        orderBy: { createdAt: "desc" },
+        where: { userId: USER_ID, AND: [] },
+        orderBy: [{ studyDate: "desc" }, { id: "desc" }],
       });
     });
 
@@ -97,7 +100,67 @@ describe("StudyService", () => {
 
       const result = await getStudies(USER_ID);
 
-      expect(result).toEqual([]);
+      expect(result).toEqual({ items: [], nextCursor: null });
+    });
+
+    it("limit 보다 하나 더 있으면 limit 개만 주고 마지막 항목으로 nextCursor 를 만든다", async () => {
+      mockStudy.findMany.mockResolvedValue([
+        studyOn("s-3", "2026-12-03"),
+        studyOn("s-2", "2026-12-02"),
+        studyOn("s-1", "2026-12-01"),
+      ] as never);
+
+      const result = await getStudies(USER_ID, { limit: 2 });
+
+      expect(result.items.map((s) => s.id)).toEqual(["s-3", "s-2"]);
+      expect(decodeCursor(result.nextCursor!)).toEqual({ value: new Date("2026-12-02"), id: "s-2" });
+      expect(mockStudy.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 3 }));
+    });
+
+    it("마지막 페이지(limit 이하)면 nextCursor 는 null 이다", async () => {
+      mockStudy.findMany.mockResolvedValue([studyOn("s-1", "2026-12-01")] as never);
+
+      const result = await getStudies(USER_ID, { limit: 2 });
+
+      expect(result.nextCursor).toBeNull();
+    });
+
+    it("검색어·기간·cursor 조건을 AND 로 묶는다 (끝 날짜는 다음 날 0시 미만)", async () => {
+      mockStudy.findMany.mockResolvedValue([] as never);
+      const cursor = decodeCursor(encodeCursor(new Date("2026-11-20"), "s-9"))!;
+
+      await getStudies(USER_ID, { q: "React", from: "2026-11-01", to: "2026-11-30", cursor, limit: 10 });
+
+      const contains = { contains: "React", mode: "insensitive" };
+      expect(mockStudy.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: USER_ID,
+          AND: [
+            { OR: [{ title: contains }, { content: contains }, { category: contains }] },
+            { studyDate: { gte: new Date("2026-11-01"), lt: new Date("2026-12-01") } },
+            {
+              OR: [
+                { studyDate: { lt: new Date("2026-11-20") } },
+                { studyDate: new Date("2026-11-20"), id: { lt: "s-9" } },
+              ],
+            },
+          ],
+        },
+        orderBy: [{ studyDate: "desc" }, { id: "desc" }],
+        take: 11,
+      });
+    });
+
+    it("시작 날짜만 있으면 그 날짜 이후만 조회한다", async () => {
+      mockStudy.findMany.mockResolvedValue([] as never);
+
+      await getStudies(USER_ID, { from: "2026-11-01" });
+
+      expect(mockStudy.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: USER_ID, AND: [{ studyDate: { gte: new Date("2026-11-01") } }] },
+        }),
+      );
     });
   });
 

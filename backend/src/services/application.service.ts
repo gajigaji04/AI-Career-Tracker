@@ -1,7 +1,9 @@
 import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import type { Prisma } from "@prisma/client";
-import type { UpdateApplicationDto } from "../validations/application.validation";
+import type { ApplicationListQuery, UpdateApplicationDto } from "../validations/application.validation";
+import { takeFor, toPage } from "./pagination";
+import { containsInsensitive } from "../validations/listQuery";
 
 type ApplicationStatus = "APPLIED" | "DOCUMENT_PASS" | "INTERVIEW" | "FINAL_PASS" | "REJECTED";
 
@@ -51,11 +53,53 @@ export const createApplication = async (
   });
 };
 
-export const getApplications = async (userId: string) => {
-  return prisma.application.findMany({
-    where: { userId },
-    orderBy: { appliedAt: "desc" },
+/**
+ * 지원 내역 목록: 지원일 최신순 → id 순. 검색(회사명·직무·메모, 대소문자 무시)·단계 필터·cursor 페이지네이션.
+ * limit 이 없으면 조건에 맞는 전체를 돌려준다 (대시보드·AI 화면은 전체 목록을 쓴다).
+ */
+export const getApplications = async (userId: string, query: ApplicationListQuery = {}) => {
+  const conditions: Prisma.ApplicationWhereInput[] = [];
+
+  if (query.q) {
+    const contains = containsInsensitive(query.q);
+    conditions.push({ OR: [{ companyName: contains }, { position: contains }, { memo: contains }] });
+  }
+
+  if (query.status) {
+    conditions.push({ status: query.status });
+  }
+
+  if (query.cursor) {
+    const { value, id } = query.cursor;
+    conditions.push({ OR: [{ appliedAt: { lt: value } }, { appliedAt: value, id: { lt: id } }] });
+  }
+
+  const rows = await prisma.application.findMany({
+    where: { userId, AND: conditions },
+    orderBy: [{ appliedAt: "desc" }, { id: "desc" }],
+    ...takeFor(query.limit),
   });
+
+  return toPage(rows, query.limit, (row) => row.appliedAt);
+};
+
+/** 단계별 지원 내역 수 (검색·필터와 무관한 전체 기준). 지원 현황 화면의 단계 버튼 건수용 */
+export const getStatusCounts = async (userId: string) => {
+  const groups = await prisma.application.groupBy({
+    by: ["status"],
+    where: { userId },
+    _count: { _all: true },
+  });
+
+  const counts: Record<ApplicationStatus, number> = {
+    APPLIED: 0,
+    DOCUMENT_PASS: 0,
+    INTERVIEW: 0,
+    FINAL_PASS: 0,
+    REJECTED: 0,
+  };
+  for (const group of groups) counts[group.status] = group._count._all;
+  return counts;
 };
 
 export const getApplicationById = async (id: string, userId: string) => {

@@ -25,6 +25,7 @@ vi.mock("../prisma/prisma", () => ({
     },
     application: {
       findMany: vi.fn(),
+      groupBy: vi.fn(),
       findFirst: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock("../prisma/prisma", () => ({
       deleteMany: vi.fn(),
     },
     project: {
+      findMany: vi.fn(),
       findFirst: vi.fn(),
       update: vi.fn(),
       deleteMany: vi.fn(),
@@ -1246,5 +1248,83 @@ describe("/job-postings — 인증·검증·소유권이 라우트 체인에서 
       jobPostingId: "posting-1",
       userId: fakeUser.id,
     });
+  });
+});
+
+describe("목록 API — 페이지네이션·검색·필터 (#89)", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const mockProject = vi.mocked(prisma.project);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GET /studies?limit= 은 data 배열과 nextCursor 를 함께 반환한다", async () => {
+    mockStudy.findMany.mockResolvedValue([
+      { id: "s-2", studyDate: new Date("2026-12-02T00:00:00.000Z") },
+      { id: "s-1", studyDate: new Date("2026-12-01T00:00:00.000Z") },
+    ] as never);
+
+    const res = await request(app).get("/studies?limit=1&q=react&from=2026-12-01").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0].id).toBe("s-2");
+    expect(typeof res.body.nextCursor).toBe("string");
+    expect(mockStudy.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 2 }));
+  });
+
+  it("GET /applications 는 limit 이 없으면 전체 목록 + nextCursor null (대시보드·AI 화면 호환)", async () => {
+    mockApplication.findMany.mockResolvedValue([{ id: "a-1" }, { id: "a-2" }] as never);
+
+    const res = await request(app).get("/applications").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(2);
+    expect(res.body.nextCursor).toBeNull();
+    expect(mockApplication.findMany.mock.calls[0]?.[0]).not.toHaveProperty("take");
+  });
+
+  it.each([
+    ["/studies?limit=0", "limit"],
+    ["/studies?limit=51", "limit"],
+    ["/projects?cursor=broken", "cursor"],
+    ["/applications?status=DONE", "status"],
+    ["/studies?from=2026-12-02&to=2026-12-01", "to"],
+  ])("%s 는 400 이고 조회하지 않는다", async (url, field) => {
+    const res = await request(app).get(url).set("Cookie", auth());
+
+    expect(res.status).toBe(400);
+    expect(res.body.errors.fieldErrors).toHaveProperty(field);
+    expect(mockStudy.findMany).not.toHaveBeenCalled();
+    expect(mockProject.findMany).not.toHaveBeenCalled();
+    expect(mockApplication.findMany).not.toHaveBeenCalled();
+  });
+
+  it("GET /projects/tech-stacks 는 /projects/:id 로 잡히지 않고 스택 목록을 반환한다", async () => {
+    mockProject.findMany.mockResolvedValue([{ techStack: ["React", "Express"] }] as never);
+
+    const res = await request(app).get("/projects/tech-stacks").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(["Express", "React"]);
+    expect(mockProject.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("GET /applications/status-counts 는 /applications/:id 로 잡히지 않고 단계별 건수를 반환한다", async () => {
+    vi.mocked(prisma.application.groupBy).mockResolvedValue([{ status: "REJECTED", _count: { _all: 2 } }] as never);
+
+    const res = await request(app).get("/applications/status-counts").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ APPLIED: 0, DOCUMENT_PASS: 0, INTERVIEW: 0, FINAL_PASS: 0, REJECTED: 2 });
+    expect(mockApplication.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("목록 API 는 인증이 없으면 401", async () => {
+    const res = await request(app).get("/projects/tech-stacks");
+    expect(res.status).toBe(401);
   });
 });
