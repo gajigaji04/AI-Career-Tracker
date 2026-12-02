@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ApplicationForm from "../components/applications/ApplicationForm";
 import StudyForm from "../components/studies/StudyForm";
+import ProjectForm from "../components/projects/ProjectForm";
 
 describe("ApplicationForm - 공고 마감일·면접 일시", () => {
   it("새로 추가: 입력한 날짜는 서버 형식으로, 비운 날짜는 보내지 않는다", async () => {
@@ -81,6 +82,52 @@ describe("ApplicationForm - 공고 마감일·면접 일시", () => {
     await user.selectOptions(screen.getByLabelText("전형 단계"), "INTERVIEW");
 
     expect(screen.queryByLabelText(/단계 변경 메모/)).not.toBeInTheDocument();
+  });
+});
+
+describe("ProjectForm - GitHub·배포 URL", () => {
+  const filled = {
+    title: "CareerHub",
+    description: "취업 준비 관리",
+    techStack: "React, Node.js",
+    githubUrl: "https://github.com/example/repo",
+    deployUrl: "https://example.com",
+  };
+
+  it("새로 추가: 비운 URL 은 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<ProjectForm onSubmit={onSubmit} />);
+
+    await user.type(screen.getByLabelText("프로젝트 이름"), "CareerHub");
+    await user.type(screen.getByLabelText("설명"), "취업 준비 관리");
+    await user.type(screen.getByLabelText("기술 스택"), "React");
+    await user.click(screen.getByRole("button", { name: "추가" }));
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      title: "CareerHub",
+      description: "취업 준비 관리",
+      techStack: "React",
+      githubUrl: undefined,
+      deployUrl: undefined,
+    });
+  });
+
+  it("수정: 비운 URL 은 null 로, 남긴 URL 은 그대로 보낸다", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<ProjectForm onSubmit={onSubmit} initialData={filled} />);
+
+    await user.clear(screen.getByLabelText("GitHub URL"));
+    await user.click(screen.getByRole("button", { name: "저장" }));
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      title: "CareerHub",
+      description: "취업 준비 관리",
+      techStack: "React, Node.js",
+      githubUrl: null,
+      deployUrl: "https://example.com",
+    });
   });
 });
 

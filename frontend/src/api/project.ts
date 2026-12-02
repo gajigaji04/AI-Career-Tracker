@@ -12,12 +12,12 @@ export type Project = {
   updatedAt: string;
 };
 
-/** 기술 스택은 쉼표로 구분한 문자열로 보낸다 (서버에서 배열로 변환) */
+/** 기술 스택은 쉼표로 구분한 문자열로 보낸다 (서버에서 배열로 변환). URL 의 null 은 기존 값 삭제 */
 export type CreateProjectInput = {
   title: string;
   description: string;
-  githubUrl?: string;
-  deployUrl?: string;
+  githubUrl?: string | null;
+  deployUrl?: string | null;
   techStack: string;
 };
 

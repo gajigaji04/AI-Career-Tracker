@@ -4,8 +4,8 @@ import { AppError } from "../errors/AppError";
 interface CreateProjectDto {
   title: string;
   description: string;
-  githubUrl?: string;
-  deployUrl?: string;
+  githubUrl?: string | null;
+  deployUrl?: string | null;
   techStack: string;
 }
 
@@ -47,8 +47,8 @@ export const updateProject = async (
   data: {
     title?: string;
     description?: string;
-    githubUrl?: string;
-    deployUrl?: string;
+    githubUrl?: string | null;
+    deployUrl?: string | null;
     techStack?: string;
   },
 ) => {
@@ -57,8 +57,8 @@ export const updateProject = async (
   const updateData: {
     title?: string;
     description?: string;
-    githubUrl?: string;
-    deployUrl?: string;
+    githubUrl?: string | null;
+    deployUrl?: string | null;
     techStack?: string[];
   } = {};
 

@@ -5,6 +5,7 @@ import {
   addYears,
   daysInMonth,
   formatDateLabel,
+  formatShortDate,
   fromDateTimeInputValue,
   isDateKey,
   monthGridKeys,
@@ -94,5 +95,6 @@ describe("날짜 계산", () => {
 
   it("표시용 날짜", () => {
     expect(formatDateLabel("2026-11-29")).toBe("2026년 11월 29일 (일)");
+    expect(formatShortDate("2026-03-05")).toBe("2026. 03. 05.");
   });
 });

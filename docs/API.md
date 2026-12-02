@@ -19,7 +19,7 @@
 | GET | /auth/me | 내 정보 (프로필 포함) | ✓ | |
 | PATCH | /auth/me | 프로필 수정 — 이름·닉네임·희망 직무·경력 단계·경력 연수·관심 스택만 (보낸 항목만 반영, 선택 항목은 `null` 로 삭제, 그 외 필드는 400) | ✓ | |
 | POST | /auth/forgot-password | 비밀번호 재설정 메일 발송 (등록 여부와 무관하게 동일 응답) | ✗ | 15분 10회 |
-| POST | /auth/reset-password | 토큰으로 비밀번호 재설정, 기존 Refresh Token 무효화 | ✗ | |
+| POST | /auth/reset-password | 토큰으로 비밀번호 재설정, 기존 Refresh Token 무효화 | ✗ | 15분 10회 |
 | POST | /auth/find-email/request | 휴대폰 인증번호 발송 (등록 여부와 무관하게 동일 응답) | ✗ | 15분 10회 |
 | POST | /auth/find-email/verify | 인증번호 확인 후 이메일 반환 (5분 만료, 코드당 5회) | ✗ | 15분 10회 |
 
@@ -40,7 +40,7 @@
 | GET | /projects | 목록 |
 | GET | /projects/:id | 단건 조회 |
 | POST | /projects | 생성 (`techStack` 은 콤마 구분 문자열 → 배열로 저장) |
-| PATCH | /projects/:id | 부분 수정 (허용 필드: title, description, githubUrl, deployUrl, techStack) |
+| PATCH | /projects/:id | 부분 수정 (허용 필드: title, description, githubUrl, deployUrl, techStack · githubUrl·deployUrl 을 빈 문자열이나 `null` 로 보내면 지움) |
 | DELETE | /projects/:id | 삭제 |
 
 ## Application
@@ -104,7 +104,7 @@
 | Method | URL | 설명 |
 | --- | --- | --- |
 | GET | /resumes | 목록 (다운로드 URL 은 5분짜리 서명 URL) |
-| POST | /resumes | 업로드 (`multipart/form-data`, 필드명 `file`, PDF/DOC/DOCX, 10MB, 파일 시그니처 검증) |
+| POST | /resumes | 업로드 (`multipart/form-data`, 필드명 `file`, PDF/DOC/DOCX, 10MB, 파일 시그니처 검증 · 그 외 형식은 400 "PDF, DOC, DOCX 파일만 업로드할 수 있습니다.") |
 | DELETE | /resumes/:id | 삭제 (S3 객체·AI 분석 기록 포함) |
 | GET | /resumes/:id/analyses | AI 분석 기록 (최신순 10건, 기준 공고 `jobPosting` 포함). 2분 넘게 PENDING 인 기록은 FAILED 로 정리 |
 | POST | /resumes/:id/analyses | AI 분석 실행 (body 선택: `jobPostingId` — 본인 공고만). 요청 제한 1시간 20회 |

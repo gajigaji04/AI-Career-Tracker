@@ -178,6 +178,18 @@ describe("ProjectService", () => {
       });
     });
 
+    it("URL 을 null 로 보내면 기존 값을 지우도록 null 로 update 해야 한다", async () => {
+      mockProject.findFirst.mockResolvedValue(fakeProject as never);
+      mockProject.update.mockResolvedValue({ ...fakeProject, githubUrl: null, deployUrl: null } as never);
+
+      await updateProject(PROJECT_ID, USER_ID, { githubUrl: null, deployUrl: null });
+
+      expect(mockProject.update).toHaveBeenCalledWith({
+        where: { id: PROJECT_ID },
+        data: { githubUrl: null, deployUrl: null },
+      });
+    });
+
     it("존재하지 않는 프로젝트면 404 에러를 던지고 update는 호출하지 않아야 한다", async () => {
       mockProject.findFirst.mockResolvedValue(null);
 
