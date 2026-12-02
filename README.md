@@ -108,6 +108,7 @@
 - 예상 면접 질문 생성 (경력 수준에 맞는 난이도)
 - 프로필(희망 직무·경력 수준·관심 기술 스택)과 최근 프로젝트·학습 기록을 반영. 프로필이 비어 있어도 생성 가능
 - 생성 결과는 지원 건마다 누적 저장 (기존 결과를 덮어쓰지 않음, 지원 내역 삭제 시 함께 삭제)
+- 기능별 하루 10회 한도 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 화면에 오늘 남은 횟수를 표시하고, 한도를 넘으면 AI 를 호출하지 않고 안내합니다. 호출을 시작한 요청은 실패해도 횟수에 포함됩니다
 
 ### 대시보드
 
@@ -294,6 +295,7 @@ erDiagram
     USER ||--o{ APPLICATION : "작성"
     USER ||--o{ RESUME : "업로드"
     USER ||--o{ AI_ANALYSIS : "요청"
+    USER ||--o{ AI_USAGE : "호출 시도 기록"
     APPLICATION ||--o{ AI_ANALYSIS : "기반"
     APPLICATION ||--o{ APPLICATION_STATUS_HISTORY : "단계 변경 기록"
     APPLICATION ||--o{ INTERVIEW : "면접 일정"
@@ -407,6 +409,15 @@ erDiagram
         enum type
         string content
     }
+    AI_USAGE {
+        string id PK
+        string userId FK
+        enum feature
+        enum status
+        int promptTokens
+        int completionTokens
+        datetime createdAt
+    }
 ```
 
 - `RESUME` 는 `(userId, version)` 유니크 — 같은 사용자의 이력서 버전 중복 방지
@@ -415,6 +426,7 @@ erDiagram
 - `APPLICATION → JOB_POSTING` 은 선택 관계 + `ON DELETE SET NULL` — 공고를 지워도 지원 내역은 남고 연결만 해제
 - `JOB_FIT_ANALYSIS → JOB_POSTING` 은 `ON DELETE CASCADE` — 공고 삭제 시 적합도 분석 기록도 함께 삭제
 - `RESUME_ANALYSIS → RESUME` 은 `ON DELETE CASCADE`, `→ JOB_POSTING`(기준 공고)은 `ON DELETE SET NULL` — 공고를 지워도 분석 기록은 남음
+- `AI_USAGE → USER` 는 `ON DELETE CASCADE` — 기능별 일일 한도 집계용 호출 시도 기록, 회원 탈퇴 시 함께 삭제
 
 전체 컬럼 설명은 [docs/ERD.md](./docs/ERD.md) 참고.
 
@@ -799,8 +811,8 @@ npm run lint
 
 | 구분 | 테스트 파일 | 케이스 | 대상 |
 | --- | --- | --- | --- |
-| Backend | 17개 | 310개 | 서비스 유닛 테스트(auth·아이디 찾기·study·project·application·resume·ai·sms·calendar) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) |
-| Frontend | 21개 | 270개 | 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면 |
+| Backend | 19개 | 358개 | 서비스 유닛 테스트(auth·아이디 찾기·study·project·application·resume·ai·aiUsage·sms·calendar) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) |
+| Frontend | 23개 | 296개 | 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시 |
 
 - 커버리지(2026-11-29, statements 기준)
   - 백엔드: `services/` 91% (전체 81%). 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
