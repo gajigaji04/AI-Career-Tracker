@@ -40,6 +40,25 @@ export const resetPasswordSchema = z.object({
   password: z.string().min(8),
 });
 
+// PATCH /auth/me/password — 새 비밀번호 규칙은 가입과 같다 (8자 이상)
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "현재 비밀번호를 입력해주세요."),
+    newPassword: z.string().min(8, "새 비밀번호는 8자 이상이어야 합니다."),
+  })
+  .strict()
+  .refine((body) => body.currentPassword !== body.newPassword, {
+    message: "새 비밀번호가 현재 비밀번호와 같습니다.",
+    path: ["newPassword"],
+  });
+
+// DELETE /auth/me — 비밀번호 재확인
+export const deleteAccountSchema = z
+  .object({
+    password: z.string().min(1, "비밀번호를 입력해주세요."),
+  })
+  .strict();
+
 export const findEmailRequestSchema = z.object({
   phone: z.string().regex(PHONE_REGEX, "휴대폰 번호 형식이 올바르지 않습니다."),
 });

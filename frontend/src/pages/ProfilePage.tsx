@@ -16,6 +16,8 @@ import Select from "../components/common/Select";
 import SearchableCombobox from "../components/common/SearchableCombobox";
 import StackPicker from "../components/common/StackPicker";
 import Button from "../components/common/Button";
+import ChangePasswordCard from "../components/profile/ChangePasswordCard";
+import DeleteAccountCard from "../components/profile/DeleteAccountCard";
 import styles from "./ProfilePage.module.css";
 
 // 길이 제한은 서버 updateProfileSchema 와 같다
@@ -114,107 +116,113 @@ export default function ProfilePage() {
         onRetry={() => void meQuery.refetch()}
       >
         {me && (
-          <form noValidate onSubmit={(e) => void handleSubmit(onSubmit)(e)} className={styles.form}>
-            <Card title="계정 정보" description="이메일은 로그인 아이디라 여기서 바꿀 수 없습니다.">
-              <dl className={styles.accountList}>
-                <div className={styles.accountItem}>
-                  <dt>이메일</dt>
-                  <dd>{me.email}</dd>
-                </div>
-                <div className={styles.accountItem}>
-                  <dt>가입일</dt>
-                  <dd className="num">{formatDateLabel(toDateKey(me.createdAt))}</dd>
-                </div>
-              </dl>
-            </Card>
+          <div className={styles.sections}>
+            <form noValidate onSubmit={(e) => void handleSubmit(onSubmit)(e)} className={styles.form}>
+              <Card title="계정 정보" description="이메일은 로그인 아이디라 여기서 바꿀 수 없습니다.">
+                <dl className={styles.accountList}>
+                  <div className={styles.accountItem}>
+                    <dt>이메일</dt>
+                    <dd>{me.email}</dd>
+                  </div>
+                  <div className={styles.accountItem}>
+                    <dt>가입일</dt>
+                    <dd className="num">{formatDateLabel(toDateKey(me.createdAt))}</dd>
+                  </div>
+                </dl>
+              </Card>
 
-            <Card title="기본 정보">
-              <div className={styles.row}>
-                <Input
-                  label="이름"
-                  autoComplete="name"
-                  error={errors.name?.message}
-                  {...register("name")}
-                />
-                <Input
-                  label="닉네임"
-                  autoComplete="nickname"
-                  error={errors.nickname?.message}
-                  {...register("nickname")}
-                />
-              </div>
-            </Card>
+              <Card title="기본 정보">
+                <div className={styles.row}>
+                  <Input
+                    label="이름"
+                    autoComplete="name"
+                    error={errors.name?.message}
+                    {...register("name")}
+                  />
+                  <Input
+                    label="닉네임"
+                    autoComplete="nickname"
+                    error={errors.nickname?.message}
+                    {...register("nickname")}
+                  />
+                </div>
+              </Card>
 
-            <Card title="커리어 정보" description="비워 두어도 AI 기능은 그대로 쓸 수 있습니다.">
-              <div className={styles.fields}>
-                <div className={styles.field}>
-                  <label htmlFor="profile-job-title" className={styles.label}>
-                    현재/희망 직무
-                  </label>
-                  <Controller
-                    control={control}
-                    name="jobTitle"
-                    render={({ field }) => (
-                      <SearchableCombobox
-                        id="profile-job-title"
-                        options={JOB_TITLE_OPTIONS}
-                        value={field.value}
-                        onChange={field.onChange}
-                        placeholder="검색하거나 직접 입력하세요"
+              <Card title="커리어 정보" description="비워 두어도 AI 기능은 그대로 쓸 수 있습니다.">
+                <div className={styles.fields}>
+                  <div className={styles.field}>
+                    <label htmlFor="profile-job-title" className={styles.label}>
+                      현재/희망 직무
+                    </label>
+                    <Controller
+                      control={control}
+                      name="jobTitle"
+                      render={({ field }) => (
+                        <SearchableCombobox
+                          id="profile-job-title"
+                          options={JOB_TITLE_OPTIONS}
+                          value={field.value}
+                          onChange={field.onChange}
+                          placeholder="검색하거나 직접 입력하세요"
+                        />
+                      )}
+                    />
+                    {errors.jobTitle?.message && (
+                      <p className={styles.error} role="alert">
+                        {errors.jobTitle.message}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className={styles.row}>
+                    <Select
+                      label="경력 수준"
+                      placeholder="선택 안 함"
+                      options={EXPERIENCE_LEVELS}
+                      {...register("experienceLevel")}
+                    />
+                    {YEARS_INPUT_LEVELS.includes(experienceLevel as ExperienceLevel) && (
+                      <Input
+                        label="경력 연차"
+                        type="number"
+                        min={0}
+                        max={60}
+                        placeholder="예: 3"
+                        error={errors.yearsOfExperience?.message}
+                        {...register("yearsOfExperience")}
                       />
                     )}
-                  />
-                  {errors.jobTitle?.message && (
-                    <p className={styles.error} role="alert">
-                      {errors.jobTitle.message}
-                    </p>
-                  )}
-                </div>
+                  </div>
 
-                <div className={styles.row}>
-                  <Select
-                    label="경력 수준"
-                    placeholder="선택 안 함"
-                    options={EXPERIENCE_LEVELS}
-                    {...register("experienceLevel")}
+                  <Controller
+                    control={control}
+                    name="interestedStack"
+                    render={({ field }) => (
+                      <StackPicker value={field.value} onChange={field.onChange} max={PROFILE_STACK_MAX} />
+                    )}
                   />
-                  {YEARS_INPUT_LEVELS.includes(experienceLevel as ExperienceLevel) && (
-                    <Input
-                      label="경력 연차"
-                      type="number"
-                      min={0}
-                      max={60}
-                      placeholder="예: 3"
-                      error={errors.yearsOfExperience?.message}
-                      {...register("yearsOfExperience")}
-                    />
-                  )}
                 </div>
+              </Card>
 
-                <Controller
-                  control={control}
-                  name="interestedStack"
-                  render={({ field }) => (
-                    <StackPicker value={field.value} onChange={field.onChange} max={PROFILE_STACK_MAX} />
-                  )}
-                />
+              <div className={styles.actions}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!isDirty || updateMutation.isPending}
+                  onClick={() => reset(toFormValues(me))}
+                >
+                  되돌리기
+                </Button>
+                <Button type="submit" loading={updateMutation.isPending} disabled={!isDirty}>
+                  저장
+                </Button>
               </div>
-            </Card>
+            </form>
 
-            <div className={styles.actions}>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={!isDirty || updateMutation.isPending}
-                onClick={() => reset(toFormValues(me))}
-              >
-                되돌리기
-              </Button>
-              <Button type="submit" loading={updateMutation.isPending} disabled={!isDirty}>
-                저장
-              </Button>
-            </div>
-          </form>
+            {/* 프로필 폼과 따로 저장되므로 폼 밖에 둔다 */}
+            <ChangePasswordCard />
+            <DeleteAccountCard email={me.email} />
+          </div>
         )}
       </PageState>
     </div>

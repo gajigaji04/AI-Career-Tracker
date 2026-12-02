@@ -60,6 +60,14 @@ const CASES: Case[] = [
     { phone: "01012345678", code: "123456" },
   ],
   ["getMe", () => authApi.getMe(), "GET", "/auth/me"],
+  [
+    "changePassword",
+    () => authApi.changePassword({ currentPassword: "old", newPassword: "newpassword" }),
+    "PATCH",
+    "/auth/me/password",
+    { currentPassword: "old", newPassword: "newpassword" },
+  ],
+  ["deleteAccount", () => authApi.deleteAccount("pw"), "DELETE", "/auth/me", { password: "pw" }],
   ["generateCoverLetter", () => aiApi.generateCoverLetter("app1"), "POST", "/ai/cover-letter", { applicationId: "app1" }],
   [
     "generateInterviewQuestions",

@@ -4,6 +4,10 @@
   word-break: keep-all;
 }
 
+.body {
+  margin-top: var(--space-4);
+}
+
 .notice {
   margin-top: var(--space-2);
   font-size: var(--text-sm);

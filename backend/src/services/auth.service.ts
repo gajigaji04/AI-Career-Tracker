@@ -6,6 +6,7 @@ import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import { logger } from "../config/logger";
 import { sendSms } from "./sms.service";
+import { removeResumeFiles } from "./resume.service";
 import { Prisma } from "@prisma/client";
 import type { ExperienceLevel } from "@prisma/client";
 import type { UpdateProfileDto } from "../validations/auth.validation";
@@ -21,6 +22,21 @@ const PHONE_CODE_TTL_MS = 5 * 60 * 1000;
 // 인증번호 하나당 허용하는 검증 시도 횟수. 초과 시 코드 폐기 → 새로 요청해야 함
 export const MAX_PHONE_CODE_ATTEMPTS = 5;
 const INVALID_PHONE_CODE_MESSAGE = "인증번호가 올바르지 않거나 만료되었습니다.";
+const USER_NOT_FOUND_MESSAGE = "사용자를 찾을 수 없습니다.";
+// 401 은 프론트에서 토큰 만료로 보고 재발급을 시도하므로, 비밀번호 확인 실패는 400 으로 응답한다
+const WRONG_PASSWORD_MESSAGE = "비밀번호가 올바르지 않습니다.";
+
+const signTokens = (user: { id: string; tokenVersion: number }) => ({
+  accessToken: jwt.sign({ userId: user.id }, process.env.JWT_SECRET!, { expiresIn: "1h" }),
+  refreshToken: jwt.sign(
+    { userId: user.id, tokenVersion: user.tokenVersion },
+    process.env.JWT_REFRESH_SECRET!,
+    { expiresIn: "30d" },
+  ),
+});
+
+const isRecordNotFound = (error: unknown) =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025";
 
 interface RegisterDto {
   email: string;
@@ -87,17 +103,7 @@ export const login = async (email: string, password: string) => {
     throw new AppError(INVALID_CREDENTIALS_MESSAGE, 401);
   }
 
-  const accessToken = jwt.sign(
-    { userId: user.id },
-    process.env.JWT_SECRET!,
-    { expiresIn: "1h" },
-  );
-
-  const refreshToken = jwt.sign(
-    { userId: user.id, tokenVersion: user.tokenVersion },
-    process.env.JWT_REFRESH_SECRET!,
-    { expiresIn: "30d" },
-  );
+  const { accessToken, refreshToken } = signTokens(user);
 
   return {
     accessToken,
@@ -325,9 +331,78 @@ export const updateProfile = async (userId: string, dto: UpdateProfileDto) => {
     });
   } catch (error) {
     // 토큰 발급 뒤 계정이 삭제된 경우
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
-      throw new AppError("사용자를 찾을 수 없습니다.", 404);
+    if (isRecordNotFound(error)) {
+      throw new AppError(USER_NOT_FOUND_MESSAGE, 404);
     }
     throw error;
   }
+};
+
+/** 로그인한 사용자의 비밀번호를 확인한다. 계정이 없으면 404, 틀리면 400 */
+const verifyOwnPassword = async (userId: string, password: string) => {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) throw new AppError(USER_NOT_FOUND_MESSAGE, 404);
+
+  const isMatch = await bcrypt.compare(password, user.password);
+  if (!isMatch) throw new AppError(WRONG_PASSWORD_MESSAGE, 400);
+};
+
+/**
+ * 비밀번호 변경. tokenVersion 을 올려 다른 기기의 리프레시 토큰을 모두 무효화하고,
+ * 요청한 기기에서는 로그인이 유지되도록 새 버전으로 토큰을 다시 발급해 돌려준다.
+ */
+export const changePassword = async (userId: string, currentPassword: string, newPassword: string) => {
+  await verifyOwnPassword(userId, currentPassword);
+
+  const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+  try {
+    const user = await prisma.user.update({
+      where: { id: userId },
+      data: {
+        password: hashedPassword,
+        // 변경 전에 요청해 둔 재설정 링크로 다시 바꾸지 못하게 지운다
+        passwordResetToken: null,
+        passwordResetTokenExpiresAt: null,
+        tokenVersion: { increment: 1 },
+      },
+      select: { id: true, tokenVersion: true },
+    });
+    return signTokens(user);
+  } catch (error) {
+    if (isRecordNotFound(error)) throw new AppError(USER_NOT_FOUND_MESSAGE, 404);
+    throw error;
+  }
+};
+
+/**
+ * 회원 탈퇴. 비밀번호를 확인한 뒤 한 트랜잭션에서 사용자와 연결된 데이터를 모두 지운다.
+ * 이력서 S3 파일은 DB 커밋 뒤에 지우고, 실패하면 로그만 남긴다 (removeResumeFiles).
+ */
+export const deleteAccount = async (userId: string, password: string) => {
+  await verifyOwnPassword(userId, password);
+
+  const fileUrls = await prisma.$transaction(async (tx) => {
+    // 사용자 행을 잠가, 탈퇴 도중 다른 요청이 새 데이터를 만들지 못하게 한다
+    // (자식 행 INSERT 는 잠금이 풀릴 때까지 기다렸다가 FK 오류로 실패)
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE
+    `;
+    if (rows.length === 0) throw new AppError(USER_NOT_FOUND_MESSAGE, 404);
+
+    const resumes = await tx.resume.findMany({ where: { userId }, select: { fileUrl: true } });
+
+    // User 삭제 때 cascade 되지 않는 관계를 자식 → 부모 순서로 지운다
+    await tx.aiAnalysis.deleteMany({ where: { userId } });
+    await tx.application.deleteMany({ where: { userId } }); // 단계 기록·면접 cascade
+    await tx.study.deleteMany({ where: { userId } });
+    await tx.project.deleteMany({ where: { userId } });
+    await tx.resume.deleteMany({ where: { userId } }); // 이력서 분석 기록 cascade
+    // 채용 공고(적합도 분석 cascade)·이력서 분석 기록은 User 삭제에 cascade
+    await tx.user.delete({ where: { id: userId } });
+
+    return resumes.map((resume) => resume.fileUrl);
+  });
+
+  await removeResumeFiles(fileUrls);
 };

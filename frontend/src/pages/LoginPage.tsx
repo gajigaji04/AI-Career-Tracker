@@ -21,11 +21,12 @@ export default function LoginPage() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const state = location.state as
-    | ({ registered?: boolean; passwordReset?: boolean } & LoginRedirectState)
+    | ({ registered?: boolean; passwordReset?: boolean; accountDeleted?: boolean } & LoginRedirectState)
     | null;
   const redirectPath = getRedirectPath(state?.from);
   const justRegistered = Boolean(state?.registered);
   const justResetPassword = Boolean(state?.passwordReset);
+  const justDeletedAccount = Boolean(state?.accountDeleted);
 
   const handleSubmit = async () => {
     setError("");
@@ -61,6 +62,12 @@ export default function LoginPage() {
           <p className={styles.success} role="status">
             <Icon name="checkCircle" size={16} />
             비밀번호가 재설정됐습니다. 새 비밀번호로 로그인해주세요.
+          </p>
+        )}
+        {justDeletedAccount && (
+          <p className={styles.success} role="status">
+            <Icon name="checkCircle" size={16} />
+            회원 탈퇴가 완료됐습니다. 그동안 이용해 주셔서 감사합니다.
           </p>
         )}
 

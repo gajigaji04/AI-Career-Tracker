@@ -72,3 +72,20 @@ export const updateProfile = async (data: UpdateProfileInput) => {
   const response = await api.patch<ApiResponse<Me>>("/auth/me", data);
   return response.data;
 };
+
+export type ChangePasswordInput = {
+  currentPassword: string;
+  newPassword: string;
+};
+
+/** 성공하면 서버가 이 기기에 새 토큰 쿠키를 다시 발급한다 (다른 기기는 로그아웃) */
+export const changePassword = async (data: ChangePasswordInput) => {
+  const response = await api.patch<ApiMessage>("/auth/me/password", data);
+  return response.data;
+};
+
+/** 회원 탈퇴. 성공하면 서버가 토큰 쿠키를 지운다 */
+export const deleteAccount = async (password: string) => {
+  const response = await api.delete<ApiMessage>("/auth/me", { data: { password } });
+  return response.data;
+};

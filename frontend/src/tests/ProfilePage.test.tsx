@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AxiosError, AxiosHeaders } from "axios";
 import ProfilePage from "../pages/ProfilePage";
@@ -185,5 +185,155 @@ describe("ProfilePage", () => {
 
     expect(screen.getByDisplayValue("지원")).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
+  });
+});
+
+const badRequest = (message: string) =>
+  new AxiosError("Bad Request", "ERR_BAD_REQUEST", undefined, undefined, {
+    status: 400,
+    statusText: "Bad Request",
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+    data: { success: false, message },
+  });
+
+describe("ProfilePage — 비밀번호 변경", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(authApi.getMe).mockResolvedValue(ok(ME));
+  });
+
+  const fill = async (user: ReturnType<typeof userEvent.setup>, current: string, next: string, confirm: string) => {
+    if (current) await user.type(await screen.findByLabelText("현재 비밀번호"), current);
+    if (next) await user.type(screen.getByLabelText("새 비밀번호"), next);
+    if (confirm) await user.type(screen.getByLabelText("새 비밀번호 확인"), confirm);
+    await user.click(screen.getByRole("button", { name: "비밀번호 변경" }));
+  };
+
+  it("새 비밀번호 확인이 다르거나 8자 미만이면 요청하지 않고 오류를 보여 준다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await fill(user, "oldpassword", "short", "different");
+
+    expect(await screen.findByText("새 비밀번호는 8자 이상이어야 합니다.")).toBeInTheDocument();
+    expect(screen.getByText("새 비밀번호가 일치하지 않습니다.")).toBeInTheDocument();
+    expect(authApi.changePassword).not.toHaveBeenCalled();
+  });
+
+  it("현재 비밀번호와 같은 새 비밀번호는 요청하지 않는다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await fill(user, "samepassword", "samepassword", "samepassword");
+
+    expect(await screen.findByText("새 비밀번호가 현재 비밀번호와 같습니다.")).toBeInTheDocument();
+    expect(authApi.changePassword).not.toHaveBeenCalled();
+  });
+
+  it("바꾸면 성공 토스트를 띄우고 입력란을 비운다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.changePassword).mockResolvedValue({ success: true, message: "비밀번호를 변경했습니다." });
+    renderPage();
+
+    await fill(user, "oldpassword", "newpassword1", "newpassword1");
+
+    expect(await screen.findByText("비밀번호를 변경했습니다. 다른 기기에서는 다시 로그인해야 합니다.")).toBeInTheDocument();
+    expect(vi.mocked(authApi.changePassword).mock.calls[0]?.[0]).toEqual({
+      currentPassword: "oldpassword",
+      newPassword: "newpassword1",
+    });
+    await waitFor(() => expect(screen.getByLabelText("현재 비밀번호")).toHaveValue(""));
+  });
+
+  it("현재 비밀번호가 틀리면 서버 메시지를 오류 토스트로 보여 준다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.changePassword).mockRejectedValue(badRequest("비밀번호가 올바르지 않습니다."));
+    renderPage();
+
+    await fill(user, "wrongpassword", "newpassword1", "newpassword1");
+
+    expect(await screen.findByText("비밀번호가 올바르지 않습니다.")).toBeInTheDocument();
+    expect(screen.getByLabelText("현재 비밀번호")).toHaveValue("wrongpassword");
+  });
+});
+
+describe("ProfilePage — 회원 탈퇴", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(authApi.getMe).mockResolvedValue(ok(ME));
+  });
+
+  function renderWithLogin() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/app/profile"]}>
+            <Routes>
+              <Route path="/app/profile" element={<ProfilePage />} />
+              <Route path="/login" element={<p>로그인 화면</p>} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    return queryClient;
+  }
+
+  const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "회원 탈퇴" }));
+    return screen.getByRole("dialog");
+  };
+
+  it("확인 창에서 비밀번호 없이 탈퇴하면 요청하지 않고 안내한다", async () => {
+    const user = userEvent.setup();
+    renderWithLogin();
+
+    const dialog = await openDialog(user);
+    expect(dialog).toHaveTextContent("demo@example.com 계정과 모든 데이터가 삭제됩니다.");
+    await user.click(screen.getByRole("button", { name: "탈퇴" }));
+
+    expect(await screen.findByText("비밀번호를 입력해주세요.")).toBeInTheDocument();
+    expect(authApi.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it("비밀번호가 틀리면 확인 창 안에 서버 메시지를 보여 주고 창을 유지한다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.deleteAccount).mockRejectedValue(badRequest("비밀번호가 올바르지 않습니다."));
+    renderWithLogin();
+
+    await openDialog(user);
+    await user.type(screen.getByLabelText("비밀번호 확인"), "wrongpassword");
+    await user.click(screen.getByRole("button", { name: "탈퇴" }));
+
+    expect(await screen.findByText("비밀번호가 올바르지 않습니다.")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("취소하면 입력한 비밀번호를 지운다", async () => {
+    const user = userEvent.setup();
+    renderWithLogin();
+
+    await openDialog(user);
+    await user.type(screen.getByLabelText("비밀번호 확인"), "password1234");
+    await user.click(screen.getByRole("button", { name: "취소" }));
+    await openDialog(user);
+
+    expect(screen.getByLabelText("비밀번호 확인")).toHaveValue("");
+  });
+
+  it("탈퇴하면 캐시를 비우고 로그인 화면으로 이동한다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.deleteAccount).mockResolvedValue({ success: true, message: "회원 탈퇴가 완료되었습니다." });
+    const queryClient = renderWithLogin();
+
+    await openDialog(user);
+    await user.type(screen.getByLabelText("비밀번호 확인"), "password1234{Enter}");
+
+    expect(await screen.findByText("로그인 화면")).toBeInTheDocument();
+    expect(authApi.deleteAccount).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(authApi.deleteAccount).mock.calls[0]?.[0]).toBe("password1234");
+    expect(queryClient.getQueryData(["me"])).toBeUndefined();
   });
 });

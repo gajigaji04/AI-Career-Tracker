@@ -1,4 +1,9 @@
-import { PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import {
+  PutObjectCommand,
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+  GetObjectCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { s3, BUCKET } from "../config/s3";
 import { Prisma } from "@prisma/client";
@@ -133,6 +138,43 @@ export const lockOwnedResume = async (tx: PrismaTypes.TransactionClient, id: str
     SELECT "id" FROM "Resume" WHERE "id" = ${id} AND "userId" = ${userId} FOR UPDATE
   `;
   if (rows.length === 0) throw new AppError(NOT_FOUND_MESSAGE, 404);
+};
+
+// S3 DeleteObjects 한 번에 지울 수 있는 최대 개수
+const S3_DELETE_BATCH = 1000;
+
+/**
+ * 회원 탈퇴 뒤 이력서 파일을 지운다. DB 는 이미 지워졌으므로 실패해도 오류를 던지지 않고,
+ * 지우지 못한 key 를 error 로그로 남긴다 (수동 정리 대상). 지우지 못한 key 목록을 돌려준다.
+ */
+export const removeResumeFiles = async (fileUrls: string[]) => {
+  const keys = fileUrls
+    .map((url) => url.split(".amazonaws.com/")[1])
+    .filter((key): key is string => !!key);
+  const failedKeys: string[] = [];
+
+  for (let i = 0; i < keys.length; i += S3_DELETE_BATCH) {
+    const batch = keys.slice(i, i + S3_DELETE_BATCH);
+    try {
+      const result = await s3.send(
+        new DeleteObjectsCommand({
+          Bucket: BUCKET,
+          Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
+        }),
+      );
+      // 요청은 성공해도 객체별로 실패할 수 있다
+      const failed = (result.Errors ?? []).map((e) => e.Key).filter((key): key is string => !!key);
+      if (failed.length > 0) {
+        failedKeys.push(...failed);
+        logger.error({ keys: failed, errors: result.Errors }, "resume file cleanup failed after account deletion");
+      }
+    } catch (err) {
+      failedKeys.push(...batch);
+      logger.error({ err, keys: batch }, "resume file cleanup failed after account deletion");
+    }
+  }
+
+  return failedKeys;
 };
 
 /** 저장된 이력서 파일 내용을 S3 에서 읽는다. 실패하면 502 */

@@ -11,6 +11,8 @@ import {
   findEmailRequestSchema,
   findEmailVerifySchema,
   updateProfileSchema,
+  changePasswordSchema,
+  deleteAccountSchema,
 } from "../validations/auth.validation";
 
 const router = Router();
@@ -189,6 +191,93 @@ router.get("/me", authenticate, authController.getMe);
  *         description: 사용자를 찾을 수 없음
  */
 router.patch("/me", authenticate, validate(updateProfileSchema), authController.updateMe);
+
+/**
+ * @swagger
+ * /auth/me/password:
+ *   patch:
+ *     summary: 비밀번호 변경
+ *     description: |
+ *       현재 비밀번호를 확인한 뒤 새 비밀번호로 바꿉니다. 다른 기기의 리프레시 토큰은 모두 무효화되고,
+ *       요청한 기기에는 새 토큰 쿠키를 다시 발급해 로그인이 유지됩니다. 요청 제한(15분 10회)이 적용됩니다.
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *             required:
+ *               - currentPassword
+ *               - newPassword
+ *             properties:
+ *               currentPassword:
+ *                 type: string
+ *               newPassword:
+ *                 type: string
+ *                 minLength: 8
+ *                 description: 8자 이상, 현재 비밀번호와 달라야 함
+ *     responses:
+ *       200:
+ *         description: 변경 성공 (새 토큰 쿠키 발급)
+ *       400:
+ *         description: 검증 실패 또는 현재 비밀번호 불일치
+ *       401:
+ *         description: 로그인 필요
+ *       404:
+ *         description: 사용자가 없음 (탈퇴한 계정)
+ *       429:
+ *         description: 요청 제한 초과
+ */
+router.patch(
+  "/me/password",
+  authenticate,
+  authLimiter,
+  validate(changePasswordSchema),
+  authController.changePassword,
+);
+
+/**
+ * @swagger
+ * /auth/me:
+ *   delete:
+ *     summary: 회원 탈퇴
+ *     description: |
+ *       비밀번호를 확인한 뒤 계정과 연결된 데이터(학습·프로젝트·지원 내역·단계 기록·면접·이력서·이력서 분석·
+ *       채용 공고·적합도 분석·AI 생성 결과)를 한 트랜잭션에서 모두 삭제하고 토큰 쿠키를 지웁니다.
+ *       이력서 S3 파일은 DB 삭제 뒤에 지우며, 실패해도 탈퇴는 완료되고 서버 로그에만 남습니다.
+ *       요청 제한(15분 10회)이 적용됩니다.
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *             required:
+ *               - password
+ *             properties:
+ *               password:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: 탈퇴 완료 (토큰 쿠키 삭제)
+ *       400:
+ *         description: 검증 실패 또는 비밀번호 불일치
+ *       401:
+ *         description: 로그인 필요
+ *       404:
+ *         description: 사용자가 없음 (이미 탈퇴한 계정)
+ *       429:
+ *         description: 요청 제한 초과
+ */
+router.delete("/me", authenticate, authLimiter, validate(deleteAccountSchema), authController.deleteMe);
 
 /**
  * @swagger

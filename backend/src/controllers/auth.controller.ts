@@ -17,6 +17,11 @@ const REFRESH_COOKIE_OPTS = {
   maxAge: 30 * 24 * 60 * 60 * 1000,
 };
 
+const clearAuthCookies = (res: Response) => {
+  res.clearCookie("accessToken", { httpOnly: true, sameSite: "lax" });
+  res.clearCookie("refreshToken", { httpOnly: true, sameSite: "lax" });
+};
+
 export const register = async (req: Request, res: Response) => {
   const user = await authService.register(req.body);
 
@@ -74,8 +79,7 @@ export const logout = async (req: Request, res: Response) => {
     }
   }
 
-  res.clearCookie("accessToken", { httpOnly: true, sameSite: "lax" });
-  res.clearCookie("refreshToken", { httpOnly: true, sameSite: "lax" });
+  clearAuthCookies(res);
   res.status(200).json({ success: true });
 };
 
@@ -125,4 +129,24 @@ export const updateMe = async (req: AuthRequest, res: Response) => {
   const user = await authService.updateProfile(req.userId!, req.body);
 
   res.status(200).json({ success: true, data: user });
+};
+
+export const changePassword = async (req: AuthRequest, res: Response) => {
+  const { accessToken, refreshToken } = await authService.changePassword(
+    req.userId!,
+    req.body.currentPassword as string,
+    req.body.newPassword as string,
+  );
+
+  // 다른 기기의 세션은 끊기고, 이 기기는 새 토큰으로 로그인 유지
+  res.cookie("accessToken", accessToken, ACCESS_COOKIE_OPTS);
+  res.cookie("refreshToken", refreshToken, REFRESH_COOKIE_OPTS);
+  res.status(200).json({ success: true, message: "비밀번호를 변경했습니다." });
+};
+
+export const deleteMe = async (req: AuthRequest, res: Response) => {
+  await authService.deleteAccount(req.userId!, req.body.password as string);
+
+  clearAuthCookies(res);
+  res.status(200).json({ success: true, message: "회원 탈퇴가 완료되었습니다." });
 };
