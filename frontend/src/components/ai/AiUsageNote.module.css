@@ -1,0 +1,26 @@
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.item strong {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.exhausted {
+  color: var(--color-danger);
+}
+
+.exhausted strong {
+  font-weight: var(--weight-semibold);
+}
+
+.reset {
+  color: var(--color-text-subtle);
+}

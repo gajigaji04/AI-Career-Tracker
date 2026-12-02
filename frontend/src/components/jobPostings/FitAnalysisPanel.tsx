@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { JobFitAnalysis } from "../../api/jobPosting";
+import AiUsageNote from "../ai/AiUsageNote";
 import Badge from "../common/Badge";
 import Button from "../common/Button";
 import Card from "../common/Card";
@@ -122,6 +123,7 @@ export default function FitAnalysisPanel({
 
   return (
     <Card aria-label="AI 적합도 분석" title="AI 적합도 분석" description={INPUT_NOTE} action={analyses.length > 0 && analyzeButton}>
+      <AiUsageNote features={["JOB_FIT"]} />
       <PageState
         isLoading={isLoading}
         isError={isError}

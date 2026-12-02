@@ -466,6 +466,7 @@ erDiagram
 | POST | `/ai/cover-letter` | 자기소개서 초안 생성 | ✓ |
 | POST | `/ai/interview-questions` | 예상 면접 질문 생성 | ✓ |
 | GET | `/ai/analyses/:applicationId` | 지원 건별 AI 분석 이력 조회 | ✓ |
+| GET | `/ai/usage` | 오늘의 AI 기능별 사용량·남은 횟수 (하루 10회, 한국 시간 0시 초기화) | ✓ |
 | GET | `/health` | 서버 / DB 상태 확인 (모니터링용) | ✗ |
 
 공통 에러 응답 (`{ success: false, message }` 또는 검증 실패 시 `{ success: false, errors }`):
@@ -634,6 +635,12 @@ docker compose up -d
 localStorage에 JWT를 저장하면 XSS 공격으로 토큰이 그대로 탈취될 수 있습니다.
 httpOnly 쿠키는 JavaScript에서 접근 자체가 불가능하므로, 이력서·자기소개서처럼 개인정보를 다루는 서비스라면
 이 정도는 기본으로 가져가야 한다고 판단했습니다.
+
+### AI 기능별 일일 한도 (사용자당 하루 10회)
+
+자기소개서·면접 질문·공고 적합도·이력서 분석을 기능마다 따로 하루 10회까지 쓸 수 있습니다 (한국 시간 0시 초기화).
+한도 확인과 사용량 기록은 외부 AI 호출 직전에 사용자 행을 `FOR UPDATE` 로 잠가 처리하므로, 동시에 요청해도 한도를 넘지 않습니다.
+호출을 시작한 요청은 실패해도 횟수에 포함하고, 한도 초과로 막힌 요청(429)은 포함하지 않습니다. 성공 응답의 토큰 사용량은 `AiUsage` 에 남기며, 응답에 없으면 null 입니다.
 
 ### AI 분석 결과는 덮어쓰지 않고 계속 누적
 

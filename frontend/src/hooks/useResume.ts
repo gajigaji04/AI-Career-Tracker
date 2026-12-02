@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getResumes, uploadResume, deleteResume, getResumeAnalyses, analyzeResume } from "../api/resume";
 import { getErrorMessage } from "../api/queryClient";
 import { useToast } from "../components/common/Toast";
+import { AI_USAGE_QUERY_KEY } from "./useAI";
 
 const analysesKey = (resumeId: string) => ["resume-analyses", resumeId] as const;
 
@@ -63,6 +64,7 @@ export const useAnalyzeResume = () => {
     // 실패해도 서버에 FAILED 기록(사유)이 남으므로 성공·실패 모두 기록을 다시 받는다
     onSettled: (_data, _error, { resumeId }) => {
       queryClient.invalidateQueries({ queryKey: analysesKey(resumeId) });
+      queryClient.invalidateQueries({ queryKey: AI_USAGE_QUERY_KEY });
     },
     onSuccess: () => {
       showToast("이력서 분석을 마쳤습니다.");
