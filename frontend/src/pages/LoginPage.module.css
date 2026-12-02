@@ -1,17 +1,18 @@
 /* 로그인·비밀번호 찾기·재설정·이메일 찾기 공용 인증 화면 스타일. 입력칸·버튼은 공통 컴포넌트 */
+/* 폭은 AuthLayout 카드가 정한다 */
 .card {
   width: 100%;
-  max-width: 400px;
 }
 
 /* ── 헤더 ── */
 .header {
   margin-bottom: var(--space-8);
+  text-align: center;
 }
 
 .title {
   margin: 0 0 var(--space-2);
-  font-size: var(--text-3xl);
+  font-size: var(--text-2xl);
   font-weight: var(--weight-bold);
   color: var(--color-text-strong);
 }

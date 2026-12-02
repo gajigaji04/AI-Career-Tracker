@@ -1,37 +1,25 @@
+/* 인증 화면: 회색 바탕 + 상단 가운데 로고 + 흰 카드 한 장 (모바일은 카드 없이 전체 흰 바탕) */
 .container {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  min-height: 100svh;
-}
-
-/* ── 좌측 브랜드 패널: 단색 네이비, 장식 최소 ── */
-.brandPanel {
-  /* 회원가입처럼 긴 폼을 스크롤해도 브랜드 패널은 화면에 고정 */
-  position: sticky;
-  top: 0;
-  align-self: start;
-  height: 100svh;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-12);
-  background: var(--gray-900);
-  color: var(--gray-300);
+  flex-direction: column;
+  min-height: 100svh;
+  background: var(--color-canvas);
 }
 
-.brandContent {
-  max-width: 400px;
+.header {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-12) var(--space-5) var(--space-8);
 }
 
 .brand {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: var(--space-6);
   font-size: var(--text-2xl);
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-tight);
-  color: var(--color-text-inverse);
+  color: var(--color-text-strong);
   text-decoration: none;
 }
 
@@ -46,99 +34,58 @@
   color: var(--color-text-inverse);
 }
 
-.brandTagline {
-  margin: 0 0 var(--space-10);
-  font-size: var(--text-lg);
-  line-height: 1.6;
-  color: var(--gray-300);
-}
-
-.highlights {
+.main {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.highlightItem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-
-.highlightIcon {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
+  flex: 1;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--gray-700);
-  border-radius: var(--radius-md);
-  background: var(--gray-800);
-  color: var(--blue-200);
+  padding: 0 var(--space-5) var(--space-10);
 }
 
-.highlightTitle {
-  display: block;
-  margin-bottom: var(--space-0-5);
-  font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
-  color: var(--color-text-inverse);
-}
-
-.highlightText {
-  display: block;
-  font-size: var(--text-sm);
-  color: var(--gray-400);
-}
-
-/* ── 우측 폼 패널 ── */
-.formPanel {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-10) var(--space-6);
+.panel {
+  width: 100%;
+  max-width: 460px;
+  align-self: flex-start;
+  padding: var(--space-10);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
-.mobileBrand {
-  display: none;
+.wide {
+  max-width: 640px;
 }
 
-@media (max-width: 1024px) {
+.footer {
+  padding: var(--space-6) var(--space-5);
+  font-size: var(--text-xs);
+  text-align: center;
+  color: var(--color-text-subtle);
+}
+
+@media (max-width: 480px) {
   .container {
-    grid-template-columns: 1fr;
+    background: var(--color-surface);
   }
 
-  .brandPanel {
-    display: none;
-  }
-
-  .formPanel {
+  .header {
     justify-content: flex-start;
-    padding: var(--space-6) var(--space-5) var(--space-10);
+    padding: var(--space-6) var(--space-5) var(--space-8);
   }
 
-  .mobileBrand {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    align-self: flex-start;
-    margin-bottom: var(--space-10);
+  .brand {
     font-size: var(--text-lg);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-tight);
-    color: var(--color-text-strong);
-    text-decoration: none;
   }
 
-  .mobileBrand .brandMark {
+  .brandMark {
     width: 26px;
     height: 26px;
     border-radius: var(--radius-sm);
+  }
+
+  .panel {
+    padding: 0;
+    border: none;
+    box-shadow: none;
   }
 }
