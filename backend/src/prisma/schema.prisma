@@ -54,6 +54,7 @@ model User {
   jobPostings    JobPosting[]
   jobFitAnalyses JobFitAnalysis[]
   resumeAnalyses ResumeAnalysis[]
+  aiUsages     AiUsage[]
 }
 
 model Study {
@@ -303,4 +304,37 @@ model JobFitAnalysis {
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([jobPostingId, createdAt])
+}
+
+enum AiFeature {
+  COVER_LETTER
+  INTERVIEW_QUESTIONS
+  JOB_FIT
+  RESUME_ANALYSIS
+}
+
+enum AiUsageStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+// AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI API 호출을 시작한 요청만 남기며,
+// 한도 초과로 차단된 요청은 남기지 않는다. 실패한 시도도 횟수에 포함된다.
+model AiUsage {
+  id               String        @id @default(uuid())
+  feature          AiFeature
+  status           AiUsageStatus @default(PENDING)
+  // 성공 응답의 usage 값. 응답에 값이 없거나 실패한 경우 null
+  promptTokens     Int?
+  completionTokens Int?
+  createdAt        DateTime      @default(now())
+  completedAt      DateTime?
+
+  // 회원 탈퇴 시 사용량 기록도 함께 삭제
+  userId           String
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // 한도 집계: 사용자 + 기능 + 기간 (한국 시간 하루 구간)
+  @@index([userId, feature, createdAt])
 }
