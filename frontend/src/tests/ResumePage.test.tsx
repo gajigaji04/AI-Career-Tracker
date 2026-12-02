@@ -47,7 +47,7 @@ const unprocessable = (message: string) =>
 
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  return render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <MemoryRouter>
@@ -189,5 +189,32 @@ describe("ResumePage", () => {
     await user.click(await within(region).findByRole("button", { name: "분석하기" }));
 
     expect(await screen.findByText(/이력서에서 텍스트를 찾지 못했습니다/)).toBeInTheDocument();
+  });
+
+  it("업로드일은 한국 날짜로 보여 준다", async () => {
+    renderPage();
+
+    const row = (await screen.findByText("이력서_최종.pdf")).closest("tr")!;
+    expect(within(row).getByText("2026년 11월 20일 (금)")).toBeInTheDocument();
+  });
+
+  it("업로드가 형식 오류로 거부되면 서버 메시지를 오류 토스트로 보여 준다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(resumeApi.uploadResume).mockRejectedValue(
+      new AxiosError("Bad Request", "ERR_BAD_REQUEST", undefined, undefined, {
+        status: 400,
+        statusText: "Bad Request",
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+        data: { success: false, message: "PDF, DOC, DOCX 파일만 업로드할 수 있습니다." },
+      }),
+    );
+    const { container } = renderPage();
+    await screen.findByText("이력서_최종.pdf");
+
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await user.upload(input, new File(["x"], "이력서.pdf", { type: "application/pdf" }));
+
+    expect(await screen.findByText("PDF, DOC, DOCX 파일만 업로드할 수 있습니다.")).toBeInTheDocument();
   });
 });

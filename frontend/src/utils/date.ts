@@ -113,6 +113,12 @@ export const monthGridKeys = (year: number, month: number): DateKey[][] => {
   return weeks;
 };
 
+/** "2026. 11. 29." (목록용 짧은 표기) */
+export const formatShortDate = (key: DateKey) => {
+  const { year, month, day } = parseDateKey(key);
+  return `${year}. ${pad(month)}. ${pad(day)}.`;
+};
+
 /** "2026년 11월 29일 (일)" */
 export const formatDateLabel = (key: DateKey) => {
   const { year, month, day } = parseDateKey(key);

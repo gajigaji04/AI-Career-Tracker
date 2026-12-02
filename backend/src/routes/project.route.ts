@@ -124,8 +124,12 @@ router.get("/:id", authenticate, projectController.getProjectById);
  *                 type: string
  *               githubUrl:
  *                 type: string
+ *                 nullable: true
+ *                 description: 빈 문자열이나 null 이면 지움
  *               deployUrl:
  *                 type: string
+ *                 nullable: true
+ *                 description: 빈 문자열이나 null 이면 지움
  *               techStack:
  *                 type: string
  *     responses:

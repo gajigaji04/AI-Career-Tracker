@@ -3,6 +3,8 @@ import multer from "multer";
 import { authenticate } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import { aiLimiter } from "../middlewares/rateLimit.middleware";
+import { AppError } from "../errors/AppError";
+import { RESUME_FORMAT_ERROR } from "../services/resume.service";
 import { analyzeResumeSchema } from "../validations/resume.validation";
 import {
   uploadResumeController,
@@ -19,7 +21,12 @@ const upload = multer({
   fileFilter: (_req, file, cb) => {
     const allowed = ["application/pdf", "application/msword",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
-    cb(null, allowed.includes(file.mimetype));
+    // 거부할 때 오류를 넘기지 않으면 req.file 이 비어 "파일이 없습니다." 로 잘못 응답하므로 형식 오류(400)를 넘긴다
+    if (!allowed.includes(file.mimetype)) {
+      cb(new AppError(RESUME_FORMAT_ERROR, 400));
+      return;
+    }
+    cb(null, true);
   },
 });
 

@@ -22,8 +22,9 @@ export const useUploadResume = () => {
       queryClient.invalidateQueries({ queryKey: ["resumes"] });
       showToast("이력서를 업로드했습니다.");
     },
-    onError: () => {
-      showToast("이력서 업로드에 실패했습니다. 다시 시도해주세요.", "error");
+    // 형식·크기 오류는 서버 메시지("PDF, DOC, DOCX 파일만 ...")를 그대로 보여 준다
+    onError: (error) => {
+      showToast(getErrorMessage(error, "이력서 업로드에 실패했습니다. 다시 시도해주세요."), "error");
     },
   });
 };

@@ -243,9 +243,12 @@ router.post(
  *         description: 비밀번호 재설정 성공
  *       400:
  *         description: 유효하지 않거나 만료된 토큰
+ *       429:
+ *         description: 요청 제한 초과 (15분에 10회)
  */
 router.post(
   "/reset-password",
+  authLimiter,
   validate(resetPasswordSchema),
   authController.resetPassword,
 );

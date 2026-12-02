@@ -1,4 +1,5 @@
 import type { ApplicationStatus, InterviewType } from "../api/application";
+import { formatShortDate, toDateKey } from "../utils/date";
 
 /** 전형 진행 순서 (파이프라인·필터·차트 공통) */
 export const APPLICATION_STATUSES: ApplicationStatus[] = [
@@ -34,5 +35,5 @@ export const IN_PROGRESS_STATUSES: ApplicationStatus[] = ["APPLIED", "DOCUMENT_P
 
 export const formatDate = (iso?: string) =>
   iso
-    ? new Date(iso).toLocaleDateString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit" })
+    ? formatShortDate(toDateKey(iso))
     : "-";

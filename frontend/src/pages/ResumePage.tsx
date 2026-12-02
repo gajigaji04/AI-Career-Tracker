@@ -12,6 +12,7 @@ import Spinner from "../components/common/Spinner";
 import Table from "../components/common/Table";
 import type { Resume } from "../api/resume";
 import ResumeAnalysisPanel from "../components/resumes/ResumeAnalysisPanel";
+import { formatDateLabel, toDateKey } from "../utils/date";
 import styles from "./ResumePage.module.css";
 
 export default function ResumePage() {
@@ -141,11 +142,7 @@ export default function ResumePage() {
                       </span>
                     </td>
                     <td className={`${styles.date} num`}>
-                      {new Date(resume.createdAt).toLocaleDateString("ko-KR", {
-                        year: "numeric",
-                        month: "long",
-                        day: "numeric",
-                      })}
+                      {formatDateLabel(toDateKey(resume.createdAt))}
                     </td>
                     <td className={styles.actionCol}>
                       <div className={styles.rowActions}>

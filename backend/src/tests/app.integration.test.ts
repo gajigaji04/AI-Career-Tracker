@@ -42,6 +42,11 @@ vi.mock("../prisma/prisma", () => ({
     },
     resume: {
       findFirst: vi.fn(),
+      create: vi.fn(),
+    },
+    project: {
+      findFirst: vi.fn(),
+      update: vi.fn(),
     },
     resumeAnalysis: {
       findMany: vi.fn(),
@@ -906,6 +911,72 @@ describe("/resumes/:id/analyses — 인증·검증·소유권", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual([{ id: "a-1", status: "COMPLETED" }]);
+  });
+});
+
+describe("PATCH /projects/:id — URL 비우기", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const mockProject = vi.mocked(prisma.project);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("빈 문자열·null 로 보낸 URL 은 null 로 update 에 전달한다", async () => {
+    mockProject.findFirst.mockResolvedValue({ id: "p-1", userId: fakeUser.id } as never);
+    mockProject.update.mockResolvedValue({ id: "p-1", githubUrl: null, deployUrl: null } as never);
+
+    const res = await request(app)
+      .patch("/projects/p-1")
+      .set("Cookie", auth())
+      .send({ githubUrl: "", deployUrl: null });
+
+    expect(res.status).toBe(200);
+    expect(mockProject.update).toHaveBeenCalledWith({
+      where: { id: "p-1" },
+      data: { githubUrl: null, deployUrl: null },
+    });
+  });
+
+  it("URL 형식이 아니면 400 이고 조회·수정하지 않는다", async () => {
+    const res = await request(app)
+      .patch("/projects/p-1")
+      .set("Cookie", auth())
+      .send({ githubUrl: "github.com/no-scheme" });
+
+    expect(res.status).toBe(400);
+    expect(mockProject.findFirst).not.toHaveBeenCalled();
+    expect(mockProject.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /resumes — 허용하지 않는 파일 형식", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("PDF·DOC·DOCX 가 아니면 400 형식 오류를 반환하고 저장하지 않는다", async () => {
+    const res = await request(app)
+      .post("/resumes")
+      .set("Cookie", auth())
+      .attach("file", Buffer.from("plain text resume"), { filename: "resume.txt", contentType: "text/plain" });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ success: false, message: "PDF, DOC, DOCX 파일만 업로드할 수 있습니다." });
+    expect(vi.mocked(prisma.resume).create).not.toHaveBeenCalled();
+  });
+
+  it("파일 없이 보내면 기존처럼 '파일이 없습니다.' 400 을 반환한다", async () => {
+    const res = await request(app).post("/resumes").set("Cookie", auth());
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ success: false, message: "파일이 없습니다." });
   });
 });
 

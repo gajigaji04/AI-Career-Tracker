@@ -20,6 +20,8 @@ const FILE_SIGNATURES: Record<string, number[]> = {
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [0x50, 0x4b, 0x03, 0x04], // ZIP (.docx)
 };
 
+export const RESUME_FORMAT_ERROR = "PDF, DOC, DOCX 파일만 업로드할 수 있습니다.";
+
 export const hasValidSignature = (mimetype: string, buffer: Buffer) => {
   const signature = FILE_SIGNATURES[mimetype];
   if (!signature || buffer.length < signature.length) return false;
@@ -42,7 +44,7 @@ export const uploadResume = async (
   file: Express.Multer.File,
 ) => {
   if (!hasValidSignature(file.mimetype, file.buffer)) {
-    throw new AppError("PDF, DOC, DOCX 파일만 업로드할 수 있습니다.", 400);
+    throw new AppError(RESUME_FORMAT_ERROR, 400);
   }
 
   const originalName = Buffer.from(file.originalname, "latin1").toString(
