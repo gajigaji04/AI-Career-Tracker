@@ -13,6 +13,8 @@ type ConfirmDialogProps = {
   loading?: boolean;
   onConfirm: () => void;
   onClose: () => void;
+  /** 메시지 아래 추가 입력 (예: 회원 탈퇴 비밀번호 확인) */
+  children?: ReactNode;
 };
 
 /** 삭제처럼 되돌릴 수 없는 동작 전에 한 번 더 묻는 창 */
@@ -24,10 +26,12 @@ export default function ConfirmDialog({
   loading = false,
   onConfirm,
   onClose,
+  children,
 }: ConfirmDialogProps) {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title}>
       <p className={styles.message}>{message}</p>
+      {children && <div className={styles.body}>{children}</div>}
       <p className={styles.notice}>삭제한 내용은 되돌릴 수 없습니다.</p>
       <div className={styles.actions}>
         <Button variant="secondary" onClick={onClose} disabled={loading}>

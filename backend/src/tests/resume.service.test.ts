@@ -31,7 +31,9 @@ import {
   getResumes,
   deleteResume,
   hasValidSignature,
+  removeResumeFiles,
 } from "../services/resume.service";
+import { logger } from "../config/logger";
 
 const versionConflict = () =>
   new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
@@ -298,5 +300,70 @@ describe("ResumeService", () => {
       expect(mockS3Send).not.toHaveBeenCalled();
       expect(mockResume.delete).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("removeResumeFiles() — 회원 탈퇴 뒤 파일 정리", () => {
+  const url = (name: string) => `https://${BUCKET}.s3.ap-northeast-2.amazonaws.com/resumes/${USER_ID}/${name}`;
+  const deleteRequest = (call: number) =>
+    (mockS3Send.mock.calls[call]![0] as unknown as { input: { Bucket: string; Delete: { Objects: { Key: string }[] } } })
+      .input;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(logger, "error").mockImplementation(() => undefined as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("이력서가 없으면 S3 를 호출하지 않는다", async () => {
+    expect(await removeResumeFiles([])).toEqual([]);
+    expect(mockS3Send).not.toHaveBeenCalled();
+  });
+
+  it("URL 에서 key 를 뽑아 한 번에 지운다", async () => {
+    mockS3Send.mockResolvedValue({} as never);
+
+    const failed = await removeResumeFiles([url("1-a.pdf"), url("2-b.docx")]);
+
+    expect(failed).toEqual([]);
+    expect(deleteRequest(0)).toMatchObject({
+      Bucket: BUCKET,
+      Delete: { Objects: [{ Key: `resumes/${USER_ID}/1-a.pdf` }, { Key: `resumes/${USER_ID}/2-b.docx` }] },
+    });
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it("1,000개를 넘으면 나눠서 지운다", async () => {
+    mockS3Send.mockResolvedValue({} as never);
+
+    await removeResumeFiles(Array.from({ length: 1001 }, (_, i) => url(`${i}.pdf`)));
+
+    expect(mockS3Send).toHaveBeenCalledTimes(2);
+    expect(deleteRequest(0).Delete.Objects).toHaveLength(1000);
+    expect(deleteRequest(1).Delete.Objects).toHaveLength(1);
+  });
+
+  it("요청이 실패해도 던지지 않고, 지우지 못한 key 를 로그로 남기고 돌려준다", async () => {
+    mockS3Send.mockRejectedValue(new Error("s3 down") as never);
+
+    const failed = await removeResumeFiles([url("1-a.pdf")]);
+
+    expect(failed).toEqual([`resumes/${USER_ID}/1-a.pdf`]);
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ keys: [`resumes/${USER_ID}/1-a.pdf`] }),
+      "resume file cleanup failed after account deletion",
+    );
+  });
+
+  it("객체별 실패(Errors)도 로그로 남기고 돌려준다", async () => {
+    mockS3Send.mockResolvedValue({ Errors: [{ Key: `resumes/${USER_ID}/2-b.docx`, Code: "AccessDenied" }] } as never);
+
+    const failed = await removeResumeFiles([url("1-a.pdf"), url("2-b.docx")]);
+
+    expect(failed).toEqual([`resumes/${USER_ID}/2-b.docx`]);
+    expect(logger.error).toHaveBeenCalledTimes(1);
   });
 });

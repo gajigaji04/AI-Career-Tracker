@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 
-import { getMe, updateProfile } from "../api/auth";
+import { changePassword, deleteAccount, getMe, updateProfile } from "../api/auth";
 import { getErrorMessage } from "../api/queryClient";
 import { useToast } from "../components/common/Toast";
 
@@ -30,6 +31,34 @@ export const useUpdateProfile = () => {
     },
     onError: (error) => {
       showToast(getErrorMessage(error, "프로필 저장에 실패했습니다. 다시 시도해주세요."), "error");
+    },
+  });
+};
+
+export const useChangePassword = () => {
+  const { showToast } = useToast();
+
+  return useMutation({
+    mutationFn: changePassword,
+    onSuccess: () => {
+      showToast("비밀번호를 변경했습니다. 다른 기기에서는 다시 로그인해야 합니다.");
+    },
+    onError: (error) => {
+      showToast(getErrorMessage(error, "비밀번호 변경에 실패했습니다. 다시 시도해주세요."), "error");
+    },
+  });
+};
+
+/** 회원 탈퇴. 성공하면 남은 캐시를 비우고 로그인 화면으로 보낸다 (오류 표시는 호출한 화면이 맡는다) */
+export const useDeleteAccount = () => {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+
+  return useMutation({
+    mutationFn: deleteAccount,
+    onSuccess: () => {
+      queryClient.clear();
+      navigate("/login", { replace: true, state: { accountDeleted: true } });
     },
   });
 };

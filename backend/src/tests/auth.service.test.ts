@@ -7,6 +7,8 @@ import {
   resetPassword,
   getMe,
   updateProfile,
+  changePassword,
+  deleteAccount,
 } from "../services/auth.service";
 
 // ─── 1. 모듈 Mock 선언 ────────────────────────────────────────────────────────
@@ -18,8 +20,21 @@ vi.mock("../prisma/prisma", () => ({
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      delete: vi.fn(),
     },
+    aiAnalysis: { deleteMany: vi.fn() },
+    application: { deleteMany: vi.fn() },
+    study: { deleteMany: vi.fn() },
+    project: { deleteMany: vi.fn() },
+    resume: { findMany: vi.fn(), deleteMany: vi.fn() },
+    $queryRaw: vi.fn(),
+    $transaction: vi.fn(),
   },
+}));
+
+// S3 정리는 resume.service 테스트에서 따로 검증한다
+vi.mock("../services/resume.service", () => ({
+  removeResumeFiles: vi.fn(),
 }));
 
 vi.mock("bcrypt");
@@ -31,6 +46,7 @@ import { prisma } from "../prisma/prisma";
 import { Prisma } from "@prisma/client";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import { removeResumeFiles } from "../services/resume.service";
 
 const mockPrismaUser = vi.mocked(prisma.user);
 const mockBcrypt = vi.mocked(bcrypt);
@@ -404,5 +420,151 @@ describe("AuthService — 프로필", () => {
     mockPrismaUser.update.mockRejectedValue(new Error("db down"));
 
     await expect(updateProfile(fakeUser.id, { name: "새이름" })).rejects.toThrow("db down");
+  });
+});
+
+// ── 비밀번호 변경·회원 탈퇴 ───────────────────────────────────────────────────
+
+describe("AuthService — 비밀번호 변경·회원 탈퇴", () => {
+  const mockRemoveResumeFiles = vi.mocked(removeResumeFiles);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // 트랜잭션 클라이언트로 같은 mock 객체를 넘긴다
+    vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: typeof prisma) => unknown) =>
+      fn(prisma)) as never);
+  });
+
+  describe("changePassword()", () => {
+    it("현재 비밀번호가 맞으면 새 해시로 바꾸고 tokenVersion 을 올린 뒤 새 버전으로 토큰을 발급한다", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(fakeUser as never);
+      mockBcrypt.compare.mockResolvedValue(true as never);
+      mockBcrypt.hash.mockResolvedValue("new_hashed_password" as never);
+      mockPrismaUser.update.mockResolvedValue({ id: fakeUser.id, tokenVersion: 1 } as never);
+      mockJwt.sign.mockReturnValueOnce("new-access" as never).mockReturnValueOnce("new-refresh" as never);
+
+      const tokens = await changePassword(fakeUser.id, "oldPassword1", "newPassword1");
+
+      expect(mockBcrypt.compare).toHaveBeenCalledWith("oldPassword1", fakeUser.password);
+      expect(mockPrismaUser.update).toHaveBeenCalledWith({
+        where: { id: fakeUser.id },
+        data: {
+          password: "new_hashed_password",
+          passwordResetToken: null,
+          passwordResetTokenExpiresAt: null,
+          tokenVersion: { increment: 1 },
+        },
+        select: { id: true, tokenVersion: true },
+      });
+      // 리프레시 토큰은 올라간 버전(1)으로 서명 → 이전 버전(0) 토큰은 재발급 불가
+      expect(mockJwt.sign).toHaveBeenCalledWith(
+        { userId: fakeUser.id, tokenVersion: 1 },
+        process.env.JWT_REFRESH_SECRET,
+        { expiresIn: "30d" },
+      );
+      expect(tokens).toEqual({ accessToken: "new-access", refreshToken: "new-refresh" });
+    });
+
+    it("현재 비밀번호가 틀리면 400 이고 바꾸지 않는다", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(fakeUser as never);
+      mockBcrypt.compare.mockResolvedValue(false as never);
+
+      await expect(changePassword(fakeUser.id, "wrong", "newPassword1")).rejects.toMatchObject({
+        statusCode: 400,
+        message: "비밀번호가 올바르지 않습니다.",
+      });
+      expect(mockBcrypt.hash).not.toHaveBeenCalled();
+      expect(mockPrismaUser.update).not.toHaveBeenCalled();
+    });
+
+    it("토큰 발급 뒤 계정이 삭제됐으면 404", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(null);
+
+      await expect(changePassword(fakeUser.id, "old", "newPassword1")).rejects.toMatchObject({ statusCode: 404 });
+      expect(mockPrismaUser.update).not.toHaveBeenCalled();
+    });
+
+    it("확인과 수정 사이에 계정이 삭제되면(P2025) 404", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(fakeUser as never);
+      mockBcrypt.compare.mockResolvedValue(true as never);
+      mockBcrypt.hash.mockResolvedValue("new_hashed_password" as never);
+      mockPrismaUser.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError("Record not found", { code: "P2025", clientVersion: "test" }),
+      );
+
+      await expect(changePassword(fakeUser.id, "old", "newPassword1")).rejects.toMatchObject({ statusCode: 404 });
+    });
+  });
+
+  describe("deleteAccount()", () => {
+    const FILE_URLS = [
+      "https://bucket.s3.ap-northeast-2.amazonaws.com/resumes/user-id-123/1-a.pdf",
+      "https://bucket.s3.ap-northeast-2.amazonaws.com/resumes/user-id-123/2-b.pdf",
+    ];
+
+    const arrangeValidUser = () => {
+      mockPrismaUser.findUnique.mockResolvedValue(fakeUser as never);
+      mockBcrypt.compare.mockResolvedValue(true as never);
+      vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: fakeUser.id }] as never);
+      vi.mocked(prisma.resume.findMany).mockResolvedValue(FILE_URLS.map((fileUrl) => ({ fileUrl })) as never);
+    };
+
+    it("사용자 행을 잠근 뒤 연결 데이터를 자식 → 부모 순서로 지우고, 커밋 뒤 이력서 파일을 정리한다", async () => {
+      arrangeValidUser();
+
+      await deleteAccount(fakeUser.id, "password1234");
+
+      const where = { where: { userId: fakeUser.id } };
+      expect(prisma.resume.findMany).toHaveBeenCalledWith({ ...where, select: { fileUrl: true } });
+      expect(prisma.aiAnalysis.deleteMany).toHaveBeenCalledWith(where);
+      expect(prisma.application.deleteMany).toHaveBeenCalledWith(where);
+      expect(prisma.study.deleteMany).toHaveBeenCalledWith(where);
+      expect(prisma.project.deleteMany).toHaveBeenCalledWith(where);
+      expect(prisma.resume.deleteMany).toHaveBeenCalledWith(where);
+      expect(mockPrismaUser.delete).toHaveBeenCalledWith({ where: { id: fakeUser.id } });
+
+      const order = (fn: unknown) => vi.mocked(fn as () => void).mock.invocationCallOrder[0]!;
+      const sequence = [
+        prisma.$queryRaw,
+        prisma.resume.findMany,
+        prisma.aiAnalysis.deleteMany,
+        prisma.application.deleteMany,
+        prisma.resume.deleteMany,
+        mockPrismaUser.delete,
+        mockRemoveResumeFiles,
+      ].map(order);
+      expect(sequence).toEqual([...sequence].sort((a, b) => a - b));
+      expect(mockRemoveResumeFiles).toHaveBeenCalledWith(FILE_URLS);
+    });
+
+    it("비밀번호가 틀리면 400 이고 아무것도 지우지 않는다", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(fakeUser as never);
+      mockBcrypt.compare.mockResolvedValue(false as never);
+
+      await expect(deleteAccount(fakeUser.id, "wrong")).rejects.toMatchObject({
+        statusCode: 400,
+        message: "비밀번호가 올바르지 않습니다.",
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(mockRemoveResumeFiles).not.toHaveBeenCalled();
+    });
+
+    it("잠글 사용자 행이 없으면(동시 탈퇴) 404 이고 지우지 않는다", async () => {
+      arrangeValidUser();
+      vi.mocked(prisma.$queryRaw).mockResolvedValue([] as never);
+
+      await expect(deleteAccount(fakeUser.id, "password1234")).rejects.toMatchObject({ statusCode: 404 });
+      expect(prisma.aiAnalysis.deleteMany).not.toHaveBeenCalled();
+      expect(mockPrismaUser.delete).not.toHaveBeenCalled();
+      expect(mockRemoveResumeFiles).not.toHaveBeenCalled();
+    });
+
+    it("DB 삭제가 실패하면 오류를 그대로 던지고 이력서 파일은 지우지 않는다", async () => {
+      arrangeValidUser();
+      mockPrismaUser.delete.mockRejectedValue(new Error("db down"));
+
+      await expect(deleteAccount(fakeUser.id, "password1234")).rejects.toThrow("db down");
+      expect(mockRemoveResumeFiles).not.toHaveBeenCalled();
+    });
   });
 });

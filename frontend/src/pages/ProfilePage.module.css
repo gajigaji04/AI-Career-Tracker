@@ -4,6 +4,7 @@
   max-width: 760px;
 }
 
+.sections,
 .form {
   display: flex;
   flex-direction: column;

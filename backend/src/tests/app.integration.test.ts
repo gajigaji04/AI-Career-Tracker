@@ -11,18 +11,24 @@ vi.mock("../prisma/prisma", () => ({
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      delete: vi.fn(),
+    },
+    aiAnalysis: {
+      deleteMany: vi.fn(),
     },
     study: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      deleteMany: vi.fn(),
     },
     application: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      deleteMany: vi.fn(),
     },
     jobPosting: {
       findMany: vi.fn(),
@@ -42,11 +48,14 @@ vi.mock("../prisma/prisma", () => ({
     },
     resume: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
       create: vi.fn(),
+      deleteMany: vi.fn(),
     },
     project: {
       findFirst: vi.fn(),
       update: vi.fn(),
+      deleteMany: vi.fn(),
     },
     resumeAnalysis: {
       findMany: vi.fn(),
@@ -334,6 +343,132 @@ describe("GET /auth/me — 인증 미들웨어", () => {
     const meRes = await agent.get("/auth/me");
     expect(meRes.status).toBe(200);
     expect(meRes.body.data.email).toBe(fakeUser.email);
+  });
+});
+
+describe("PATCH /auth/me/password — 비밀번호 변경", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("인증 쿠키가 없으면 401", async () => {
+    const res = await request(app)
+      .patch("/auth/me/password")
+      .send({ currentPassword: "password1234", newPassword: "newpassword1234" });
+
+    expect(res.status).toBe(401);
+    expect(mockUser.findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["새 비밀번호 8자 미만", { currentPassword: "password1234", newPassword: "short" }],
+    ["현재와 같은 새 비밀번호", { currentPassword: "password1234", newPassword: "password1234" }],
+    ["스키마에 없는 필드", { currentPassword: "password1234", newPassword: "newpassword1234", userId: "other" }],
+  ])("%s 이면 400 이고 사용자를 조회하지 않는다", async (_name, body) => {
+    const res = await request(app).patch("/auth/me/password").set("Cookie", auth()).send(body);
+
+    expect(res.status).toBe(400);
+    expect(mockUser.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("현재 비밀번호가 틀리면 400 (401 이 아니므로 프론트가 토큰 재발급을 시도하지 않음)", async () => {
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+
+    const res = await request(app)
+      .patch("/auth/me/password")
+      .set("Cookie", auth())
+      .send({ currentPassword: "wrongpassword", newPassword: "newpassword1234" });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ success: false, message: "비밀번호가 올바르지 않습니다." });
+    expect(mockUser.update).not.toHaveBeenCalled();
+  });
+
+  it("변경 후 이전 리프레시 토큰으로는 재발급할 수 없고, 새로 받은 토큰으로는 재발급된다", async () => {
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+    const loginRes = await request(app)
+      .post("/auth/login")
+      .send({ email: fakeUser.email, password: "password1234" });
+    const staleRefresh = (loginRes.headers["set-cookie"] as unknown as string[]).find((c) =>
+      c.startsWith("refreshToken="),
+    )!;
+
+    mockUser.update.mockResolvedValue({ id: fakeUser.id, tokenVersion: 1 } as never);
+    const changeRes = await request(app)
+      .patch("/auth/me/password")
+      .set("Cookie", auth())
+      .send({ currentPassword: "password1234", newPassword: "newpassword1234" });
+
+    expect(changeRes.status).toBe(200);
+    const newCookies = changeRes.headers["set-cookie"] as unknown as string[];
+    expect(newCookies.some((c) => c.startsWith("accessToken="))).toBe(true);
+    const newRefresh = newCookies.find((c) => c.startsWith("refreshToken="))!;
+
+    // DB 의 tokenVersion 은 1
+    mockUser.findUnique.mockResolvedValue({ ...fakeUser, tokenVersion: 1 } as never);
+    const [stale, fresh] = await Promise.all([
+      request(app).post("/auth/refresh").set("Cookie", [staleRefresh]),
+      request(app).post("/auth/refresh").set("Cookie", [newRefresh]),
+    ]);
+    expect(stale.status).toBe(401);
+    expect(fresh.status).toBe(200);
+  });
+});
+
+describe("DELETE /auth/me — 회원 탈퇴", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: typeof prisma) => unknown) =>
+      fn(prisma)) as never);
+  });
+
+  it("인증 쿠키가 없으면 401", async () => {
+    const res = await request(app).delete("/auth/me").send({ password: "password1234" });
+
+    expect(res.status).toBe(401);
+    expect(mockUser.findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["비밀번호 없음", {}],
+    ["스키마에 없는 필드", { password: "password1234", userId: "other" }],
+  ])("%s 이면 400 이고 사용자를 조회하지 않는다", async (_name, body) => {
+    const res = await request(app).delete("/auth/me").set("Cookie", auth()).send(body);
+
+    expect(res.status).toBe(400);
+    expect(mockUser.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("비밀번호가 틀리면 400 이고 아무것도 지우지 않는다", async () => {
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+
+    const res = await request(app).delete("/auth/me").set("Cookie", auth()).send({ password: "wrongpassword" });
+
+    expect(res.status).toBe(400);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(mockUser.delete).not.toHaveBeenCalled();
+  });
+
+  it("비밀번호가 맞으면 계정을 지우고 토큰 쿠키를 비운다", async () => {
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: fakeUser.id }] as never);
+    vi.mocked(prisma.resume.findMany).mockResolvedValue([] as never);
+
+    const res = await request(app).delete("/auth/me").set("Cookie", auth()).send({ password: "password1234" });
+
+    expect(res.status).toBe(200);
+    expect(mockUser.delete).toHaveBeenCalledWith({ where: { id: fakeUser.id } });
+    const cookies = res.headers["set-cookie"] as unknown as string[];
+    expect(cookies.find((c) => c.startsWith("accessToken="))).toMatch(/^accessToken=;/);
+    expect(cookies.find((c) => c.startsWith("refreshToken="))).toMatch(/^refreshToken=;/);
   });
 });
 

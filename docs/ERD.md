@@ -223,4 +223,4 @@ User (1)
 └── AiAnalysis (N)
 ```
 
-- 기존 모델의 `User` FK 들은 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴 기능을 만들 때 삭제 순서·S3 정리와 함께 정해야 합니다. (`JobPosting`·`JobFitAnalysis` 는 `User` 삭제 시 CASCADE)
+- 기존 모델(`Study`·`Project`·`Application`·`Resume`·`AiAnalysis`)의 `User` FK 는 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴(`DELETE /auth/me`)는 FK 를 바꾸지 않고, 서비스에서 한 트랜잭션 안에 사용자 행을 `FOR UPDATE` 로 잠근 뒤 `AiAnalysis` → `Application`(단계 기록·면접 CASCADE) → `Study` → `Project` → `Resume`(분석 기록 CASCADE) → `User`(`JobPosting`·`JobFitAnalysis`·`ResumeAnalysis` CASCADE) 순서로 지웁니다. 이력서 S3 파일은 커밋 뒤에 지우고 실패는 로그로 남깁니다 ([API.md](./API.md#auth)).

@@ -3,8 +3,7 @@ import express from "express";
 import request from "supertest";
 
 // 라우트에 authLimiter 가 실제로 붙어 있는지 확인한다.
-// 컨트롤러는 바로 200 을 주는 가짜로 바꾸고, limiter·검증 미들웨어는 실제 것을 쓴다.
-// (limiter 카운터는 모듈 단위라 파일을 나눠 다른 limiter 테스트와 섞이지 않게 함)
+// 컨트롤러는 바로 200 을 주는 가짜, 인증은 통과로 바꾸고 limiter·검증 미들웨어는 실제 것을 쓴다.
 vi.mock("../controllers/auth.controller", () => {
   const ok = (_req: unknown, res: express.Response) => {
     res.status(200).json({ success: true });
@@ -16,6 +15,8 @@ vi.mock("../controllers/auth.controller", () => {
     logout: ok,
     getMe: ok,
     updateMe: ok,
+    changePassword: ok,
+    deleteMe: ok,
     forgotPassword: ok,
     resetPassword: ok,
     requestFindEmail: ok,
@@ -23,22 +24,37 @@ vi.mock("../controllers/auth.controller", () => {
   };
 });
 
-import authRouter from "../routes/auth.route";
+vi.mock("../middlewares/auth.middleware", () => ({
+  authenticate: (req: { userId?: string }, _res: unknown, next: () => void) => {
+    req.userId = "user-1";
+    next();
+  },
+}));
 
-describe("POST /auth/reset-password — 요청 제한", () => {
-  it("같은 IP에서 10회까지는 처리하고 11번째 요청은 429를 반환한다", async () => {
-    const app = express();
-    app.use(express.json());
-    app.use("/auth", authRouter);
+// limiter 카운터는 모듈 안에 있으므로, 엔드포인트마다 라우터를 새로 불러와 카운터를 분리한다
+const buildApp = async () => {
+  vi.resetModules();
+  const authRouter = (await import("../routes/auth.route.js")).default as unknown as express.Router;
+  const app = express();
+  app.use(express.json());
+  app.use("/auth", authRouter);
+  return app;
+};
 
-    const body = { token: "reset-token", password: "newpassword1234" };
+describe("인증 API 요청 제한 (15분 10회)", () => {
+  it.each([
+    ["post", "/auth/reset-password", { token: "reset-token", password: "newpassword1234" }],
+    ["patch", "/auth/me/password", { currentPassword: "oldpassword1234", newPassword: "newpassword1234" }],
+    ["delete", "/auth/me", { password: "password1234" }],
+  ] as const)("%s %s: 같은 IP에서 10회까지 처리하고 11번째 요청은 429", async (method, path, body) => {
+    const app = await buildApp();
 
     for (let i = 0; i < 10; i++) {
-      const res = await request(app).post("/auth/reset-password").send(body);
+      const res = await request(app)[method](path).send(body);
       expect(res.status).toBe(200);
     }
 
-    const blocked = await request(app).post("/auth/reset-password").send(body);
+    const blocked = await request(app)[method](path).send(body);
     expect(blocked.status).toBe(429);
     expect(blocked.body).toEqual({
       success: false,

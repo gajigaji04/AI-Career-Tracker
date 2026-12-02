@@ -46,6 +46,15 @@ describe("ConfirmDialog", () => {
     expect(screen.getByRole("button", { name: /삭제/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "취소" })).toBeDisabled();
   });
+
+  it("추가 입력(children)을 메시지 아래에 보여 준다", () => {
+    render(
+      <ConfirmDialog isOpen title="회원 탈퇴" message="메시지" onConfirm={vi.fn()} onClose={vi.fn()}>
+        <PasswordInput label="비밀번호 확인" />
+      </ConfirmDialog>,
+    );
+    expect(screen.getByRole("dialog")).toContainElement(screen.getByLabelText("비밀번호 확인"));
+  });
 });
 
 describe("PasswordInput", () => {
