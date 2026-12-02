@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockCreate } = vi.hoisted(() => ({ mockCreate: vi.fn() }));
+const { mockCreate, usage, tx } = vi.hoisted(() => {
+  const usage = { count: vi.fn(), create: vi.fn(), updateMany: vi.fn(), groupBy: vi.fn() };
+  return { mockCreate: vi.fn(), usage, tx: { $queryRaw: vi.fn(), aiUsage: usage } };
+});
 
 vi.mock("groq-sdk", () => ({
   default: vi.fn().mockImplementation(function MockGroq(this: unknown) {
@@ -15,6 +18,8 @@ vi.mock("../prisma/prisma", () => ({
     project: { findMany: vi.fn() },
     study: { findMany: vi.fn() },
     aiAnalysis: { create: vi.fn(), findMany: vi.fn() },
+    aiUsage: usage,
+    $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
   },
 }));
 
@@ -85,6 +90,10 @@ const fakeCompletion = (content: string) => ({
 describe("AiService", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // 기본: 오늘 사용 0회, 사용량 행 생성 성공
+    usage.count.mockResolvedValue(0);
+    usage.create.mockResolvedValue({ id: "usage-1" });
+    usage.updateMany.mockResolvedValue({ count: 1 });
   });
 
   const messagesOf = (callIndex = 0) =>
@@ -326,6 +335,69 @@ describe("AiService", () => {
       const result = await getAiAnalyses(USER_ID, APPLICATION_ID);
 
       expect(result).toEqual([]);
+    });
+  });
+
+  // ── 기능별 일일 사용 한도·사용량 기록 ──────────────────────────────────────
+  describe("일일 사용 한도 (generateCoverLetter)", () => {
+    const completionWithUsage = (content: string, usageValue: unknown) => ({
+      choices: [{ message: { content } }],
+      usage: usageValue,
+    });
+
+    it("오늘 이 기능을 10회 이미 썼으면 429 를 던지고 AI 를 호출하지 않으며 사용량 행도 만들지 않아야 한다", async () => {
+      usage.count.mockResolvedValue(10);
+      setupData();
+
+      await expect(generateCoverLetter(USER_ID, APPLICATION_ID)).rejects.toMatchObject({ statusCode: 429 });
+
+      expect(mockCreate).not.toHaveBeenCalled();
+      expect(usage.create).not.toHaveBeenCalled();
+      expect(mockAiAnalysis.create).not.toHaveBeenCalled();
+    });
+
+    it("9회 사용했으면 한 번 더 호출하고, 사용량 행을 만든 뒤 성공 결과와 토큰 수를 기록해야 한다", async () => {
+      usage.count.mockResolvedValue(9);
+      setupData();
+      mockCreate.mockResolvedValue(
+        completionWithUsage("자기소개서", { prompt_tokens: 120, completion_tokens: 80 }) as never,
+      );
+
+      await generateCoverLetter(USER_ID, APPLICATION_ID);
+
+      expect(usage.create).toHaveBeenCalledWith({
+        data: { userId: USER_ID, feature: "COVER_LETTER" },
+        select: { id: true },
+      });
+      expect(usage.updateMany).toHaveBeenCalledWith({
+        where: { id: "usage-1", status: "PENDING" },
+        data: expect.objectContaining({ status: "SUCCEEDED", promptTokens: 120, completionTokens: 80 }),
+      });
+    });
+
+    it("응답에 usage 가 없으면 토큰 수는 null 로 기록해야 한다", async () => {
+      setupData();
+      mockCreate.mockResolvedValue(fakeCompletion("자기소개서") as never);
+
+      await generateCoverLetter(USER_ID, APPLICATION_ID);
+
+      expect(usage.updateMany).toHaveBeenCalledWith({
+        where: { id: "usage-1", status: "PENDING" },
+        data: expect.objectContaining({ status: "SUCCEEDED", promptTokens: null, completionTokens: null }),
+      });
+    });
+
+    it("AI 호출이 실패해도 호출을 시작했으므로 사용량 행을 FAILED 로 남기고 502 를 던져야 한다", async () => {
+      setupData();
+      mockCreate.mockRejectedValue(new Error("timeout"));
+
+      await expect(generateCoverLetter(USER_ID, APPLICATION_ID)).rejects.toMatchObject({ statusCode: 502 });
+
+      expect(usage.create).toHaveBeenCalledTimes(1);
+      expect(usage.updateMany).toHaveBeenCalledWith({
+        where: { id: "usage-1", status: "PENDING" },
+        data: expect.objectContaining({ status: "FAILED", promptTokens: null }),
+      });
     });
   });
 });

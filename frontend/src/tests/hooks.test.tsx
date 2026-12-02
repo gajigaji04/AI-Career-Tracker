@@ -236,7 +236,9 @@ describe("변경 요청 훅 (생성·수정·삭제·AI 생성)", () => {
     act(() => result.current.mutate(c.variables as never));
 
     await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(invalidateSpy).not.toHaveBeenCalled();
+    // 목록은 다시 받지 않는다. AI 생성은 시도 횟수 갱신을 위해 사용량(ai-usage)만 무효화한다
+    const invalidatedKeys = invalidateSpy.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
+    expect(invalidatedKeys.every((key) => key === '["ai-usage"]')).toBe(true);
     expect(await screen.findByText(c.errorMessage)).toBeInTheDocument();
   });
 });

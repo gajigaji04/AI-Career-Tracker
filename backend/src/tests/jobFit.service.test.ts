@@ -1,12 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { mockCreate, tx } = vi.hoisted(() => ({
-  mockCreate: vi.fn(),
-  tx: {
-    $queryRaw: vi.fn(),
-    jobFitAnalysis: { updateMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-  },
-}));
+const { mockCreate, usage, tx } = vi.hoisted(() => {
+  const usage = { count: vi.fn(), create: vi.fn(), updateMany: vi.fn(), groupBy: vi.fn() };
+  return {
+    mockCreate: vi.fn(),
+    usage,
+    tx: {
+      $queryRaw: vi.fn(),
+      jobFitAnalysis: { updateMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+      aiUsage: usage,
+    },
+  };
+});
 
 vi.mock("groq-sdk", () => ({
   default: vi.fn().mockImplementation(function MockGroq(this: unknown) {
@@ -21,6 +26,7 @@ vi.mock("../prisma/prisma", () => ({
     project: { findMany: vi.fn() },
     study: { findMany: vi.fn() },
     jobFitAnalysis: { update: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
+    aiUsage: usage,
     $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
   },
 }));
@@ -101,6 +107,10 @@ describe("JobFitService", () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
+    // 기본: 오늘 사용 0회, 사용량 행 생성 성공
+    usage.count.mockResolvedValue(0);
+    usage.create.mockResolvedValue({ id: "usage-1" });
+    usage.updateMany.mockResolvedValue({ count: 1 });
   });
 
   afterEach(() => {
@@ -212,6 +222,19 @@ describe("JobFitService", () => {
       expect(content).toContain("희망 직무: 미입력");
       expect(content).toContain("등록된 프로젝트 없음");
       expect(content).toContain("등록된 학습 기록 없음");
+    });
+
+    it("오늘 한도(10회)를 다 쓰면 429 를 던지고, 분석 기록에는 한도 안내를 남기며 AI 는 호출하지 않는다", async () => {
+      arrangeReservable();
+      arrangeCandidate();
+      usage.count.mockResolvedValue(10);
+
+      await expect(analyzeJobFit(USER_ID, POSTING_ID)).rejects.toMatchObject({ statusCode: 429 });
+      expect(mockCreate).not.toHaveBeenCalled();
+      expect(mockFit.update).toHaveBeenCalledWith({
+        where: { id: ANALYSIS_ID },
+        data: { status: "FAILED", errorMessage: expect.stringContaining("공고 적합도 분석 한도"), completedAt: NOW },
+      });
     });
 
     it("AI 호출이 실패하면 FAILED 로 기록하고 502 를 던진다", async () => {

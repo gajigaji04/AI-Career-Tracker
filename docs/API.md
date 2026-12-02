@@ -160,7 +160,11 @@
 | POST | /ai/cover-letter | 자기소개서 초안 생성 (`applicationId`) | 1시간 20회 |
 | POST | /ai/interview-questions | 예상 면접 질문 생성 (`applicationId`) | 1시간 20회 |
 | GET | /ai/analyses/:applicationId | 지원 건별 생성 이력 | |
+| GET | /ai/usage | 오늘의 기능별 사용량·남은 횟수 (`features[]`, `limit`, `resetsAt`) | |
 
+- 기능별 하루 10회 한도입니다 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 한도를 넘으면 429 를 돌려주고 AI 를 호출하지 않습니다. 공고 적합도·이력서 분석은 429 때 분석 기록이 FAILED 로 남고 안내 메시지가 `errorMessage` 에 들어갑니다.
+- 호출을 시작한 요청은 실패해도 횟수에 포함되고, 한도 초과로 막힌 요청은 포함되지 않습니다.
+- `GET /ai/usage` 응답 예: `{ "success": true, "data": { "limit": 10, "resetsAt": "2026-12-02T15:00:00.000Z", "features": [{ "feature": "JOB_FIT", "used": 3, "remaining": 7 }] } }` (`resetsAt` 은 다음 한국 시간 0시).
 - 자기소개서·면접 질문은 프로필(희망 직무·경력 수준·관심 기술 스택)과 최근 프로젝트·학습 기록 5건씩을 반영합니다. 프로필이 비어 있으면 "미입력"으로 보냅니다.
 - 지시문은 `system` 메시지, 지원 정보·지원자 정보는 `user` 메시지의 `<application>`·`<candidate>` 태그 안에 넣습니다.
 

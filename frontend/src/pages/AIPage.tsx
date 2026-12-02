@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApplication } from "../hooks/useApplication";
 import { useAiAnalyses, useGenerateCoverLetter, useGenerateInterviewQuestions } from "../hooks/useAI";
+import AiUsageNote from "../components/ai/AiUsageNote";
 import Badge from "../components/common/Badge";
 import Button from "../components/common/Button";
 import Card from "../components/common/Card";
@@ -210,6 +211,7 @@ export default function AIPage() {
                     </button>
                   ))}
                 </div>
+                <AiUsageNote features={["COVER_LETTER", "INTERVIEW_QUESTIONS"]} />
               </Card>
 
               {selectedAppId && (

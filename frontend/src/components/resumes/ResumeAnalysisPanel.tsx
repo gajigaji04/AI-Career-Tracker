@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Resume, ResumeAnalysis } from "../../api/resume";
 import { useAnalyzeResume, useResumeAnalyses } from "../../hooks/useResume";
 import { useJobPostings } from "../../hooks/useJobPosting";
+import AiUsageNote from "../ai/AiUsageNote";
 import Badge from "../common/Badge";
 import Button from "../common/Button";
 import Card from "../common/Card";
@@ -163,6 +164,7 @@ export default function ResumeAnalysisPanel({ resumes }: ResumeAnalysisPanelProp
       <p className={styles.note}>
         DOC(구 Word) 파일과 스캔한 이미지 PDF 는 텍스트를 읽을 수 없어 분석할 수 없습니다.
       </p>
+      <AiUsageNote features={["RESUME_ANALYSIS"]} />
 
       <PageState
         isLoading={analysesQuery.isLoading}

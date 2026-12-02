@@ -214,6 +214,25 @@ AI 생성 결과 (덮어쓰지 않고 누적)
 
 ---
 
+## AiUsage
+
+AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을 시작한 요청만 한 행으로 남기며, 한도 초과로 막힌 요청은 남기지 않습니다.
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 기록 ID |
+| userId | String (FK → User, **ON DELETE CASCADE**) | 요청한 사용자 |
+| feature | Enum | COVER_LETTER, INTERVIEW_QUESTIONS, JOB_FIT, RESUME_ANALYSIS |
+| status | Enum | PENDING, SUCCEEDED, FAILED (실패도 횟수에 포함) |
+| promptTokens | Int? | 성공 응답의 입력 토큰 수 (응답에 없으면 null) |
+| completionTokens | Int? | 성공 응답의 출력 토큰 수 (응답에 없으면 null) |
+| createdAt | DateTime | 호출 시도 시각 (한국 시간 0시 기준으로 하루를 셈) |
+| completedAt | DateTime? | 결과 기록 시각 |
+
+인덱스: `(userId, feature, createdAt)`
+
+---
+
 ## Relationships
 
 ```
@@ -226,7 +245,8 @@ User (1)
 │   ├── Application (0..N) ← JobPosting 삭제 시 연결만 해제 (SET NULL), 서비스에서 공고당 1건으로 제한
 │   └── JobFitAnalysis (N) ← JobPosting 삭제 시 함께 삭제 (CASCADE)
 ├── Resume (N)           ← (userId, version) unique
+├── AiUsage (N)          ← 기능별 일일 한도 집계용 (CASCADE)
 └── AiAnalysis (N)
 ```
 
-- 기존 모델(`Study`·`Project`·`Application`·`Resume`·`AiAnalysis`)의 `User` FK 는 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴(`DELETE /auth/me`)는 FK 를 바꾸지 않고, 서비스에서 한 트랜잭션 안에 사용자 행을 `FOR UPDATE` 로 잠근 뒤 `AiAnalysis` → `Application`(단계 기록·면접 CASCADE) → `Study` → `Project` → `Resume`(분석 기록 CASCADE) → `User`(`JobPosting`·`JobFitAnalysis`·`ResumeAnalysis` CASCADE) 순서로 지웁니다. 이력서 S3 파일은 커밋 뒤에 지우고 실패는 로그로 남깁니다 ([API.md](./API.md#auth)).
+- 기존 모델(`Study`·`Project`·`Application`·`Resume`·`AiAnalysis`)의 `User` FK 는 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴(`DELETE /auth/me`)는 FK 를 바꾸지 않고, 서비스에서 한 트랜잭션 안에 사용자 행을 `FOR UPDATE` 로 잠근 뒤 `AiAnalysis` → `Application`(단계 기록·면접 CASCADE) → `Study` → `Project` → `Resume`(분석 기록 CASCADE) → `User`(`JobPosting`·`JobFitAnalysis`·`ResumeAnalysis`·`AiUsage` CASCADE) 순서로 지웁니다. 이력서 S3 파일은 커밋 뒤에 지우고 실패는 로그로 남깁니다 ([API.md](./API.md#auth)).

@@ -108,6 +108,7 @@
 - 예상 면접 질문 생성 (경력 수준에 맞는 난이도)
 - 프로필(희망 직무·경력 수준·관심 기술 스택)과 최근 프로젝트·학습 기록을 반영. 프로필이 비어 있어도 생성 가능
 - 생성 결과는 지원 건마다 누적 저장 (기존 결과를 덮어쓰지 않음, 지원 내역 삭제 시 함께 삭제)
+- 기능별 하루 10회 한도 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 화면에 오늘 남은 횟수를 표시하고, 한도를 넘으면 AI 를 호출하지 않고 안내합니다. 호출을 시작한 요청은 실패해도 횟수에 포함됩니다
 
 ### 대시보드
 
@@ -294,6 +295,7 @@ erDiagram
     USER ||--o{ APPLICATION : "작성"
     USER ||--o{ RESUME : "업로드"
     USER ||--o{ AI_ANALYSIS : "요청"
+    USER ||--o{ AI_USAGE : "호출 시도 기록"
     APPLICATION ||--o{ AI_ANALYSIS : "기반"
     APPLICATION ||--o{ APPLICATION_STATUS_HISTORY : "단계 변경 기록"
     APPLICATION ||--o{ INTERVIEW : "면접 일정"
@@ -407,6 +409,15 @@ erDiagram
         enum type
         string content
     }
+    AI_USAGE {
+        string id PK
+        string userId FK
+        enum feature
+        enum status
+        int promptTokens
+        int completionTokens
+        datetime createdAt
+    }
 ```
 
 - `RESUME` 는 `(userId, version)` 유니크 — 같은 사용자의 이력서 버전 중복 방지
@@ -415,6 +426,7 @@ erDiagram
 - `APPLICATION → JOB_POSTING` 은 선택 관계 + `ON DELETE SET NULL` — 공고를 지워도 지원 내역은 남고 연결만 해제
 - `JOB_FIT_ANALYSIS → JOB_POSTING` 은 `ON DELETE CASCADE` — 공고 삭제 시 적합도 분석 기록도 함께 삭제
 - `RESUME_ANALYSIS → RESUME` 은 `ON DELETE CASCADE`, `→ JOB_POSTING`(기준 공고)은 `ON DELETE SET NULL` — 공고를 지워도 분석 기록은 남음
+- `AI_USAGE → USER` 는 `ON DELETE CASCADE` — 기능별 일일 한도 집계용 호출 시도 기록, 회원 탈퇴 시 함께 삭제
 
 전체 컬럼 설명은 [docs/ERD.md](./docs/ERD.md) 참고.
 
@@ -466,6 +478,7 @@ erDiagram
 | POST | `/ai/cover-letter` | 자기소개서 초안 생성 | ✓ |
 | POST | `/ai/interview-questions` | 예상 면접 질문 생성 | ✓ |
 | GET | `/ai/analyses/:applicationId` | 지원 건별 AI 분석 이력 조회 | ✓ |
+| GET | `/ai/usage` | 오늘의 AI 기능별 사용량·남은 횟수 (하루 10회, 한국 시간 0시 초기화) | ✓ |
 | GET | `/health` | 서버 / DB 상태 확인 (모니터링용) | ✗ |
 
 공통 에러 응답 (`{ success: false, message }` 또는 검증 실패 시 `{ success: false, errors }`):
@@ -635,6 +648,12 @@ localStorage에 JWT를 저장하면 XSS 공격으로 토큰이 그대로 탈취�
 httpOnly 쿠키는 JavaScript에서 접근 자체가 불가능하므로, 이력서·자기소개서처럼 개인정보를 다루는 서비스라면
 이 정도는 기본으로 가져가야 한다고 판단했습니다.
 
+### AI 기능별 일일 한도 (사용자당 하루 10회)
+
+자기소개서·면접 질문·공고 적합도·이력서 분석을 기능마다 따로 하루 10회까지 쓸 수 있습니다 (한국 시간 0시 초기화).
+한도 확인과 사용량 기록은 외부 AI 호출 직전에 사용자 행을 `FOR UPDATE` 로 잠가 처리하므로, 동시에 요청해도 한도를 넘지 않습니다.
+호출을 시작한 요청은 실패해도 횟수에 포함하고, 한도 초과로 막힌 요청(429)은 포함하지 않습니다. 성공 응답의 토큰 사용량은 `AiUsage` 에 남기며, 응답에 없으면 null 입니다.
+
 ### AI 분석 결과는 덮어쓰지 않고 계속 누적
 
 `AiAnalysis` 모델은 기존 결과를 `update`가 아니라 매번 `create`로 쌓습니다.
@@ -792,8 +811,8 @@ npm run lint
 
 | 구분 | 테스트 파일 | 케이스 | 대상 |
 | --- | --- | --- | --- |
-| Backend | 17개 | 310개 | 서비스 유닛 테스트(auth·아이디 찾기·study·project·application·resume·ai·sms·calendar) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) |
-| Frontend | 21개 | 270개 | 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면 |
+| Backend | 19개 | 358개 | 서비스 유닛 테스트(auth·아이디 찾기·study·project·application·resume·ai·aiUsage·sms·calendar) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) |
+| Frontend | 23개 | 296개 | 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시 |
 
 - 커버리지(2026-11-29, statements 기준)
   - 백엔드: `services/` 91% (전체 81%). 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.

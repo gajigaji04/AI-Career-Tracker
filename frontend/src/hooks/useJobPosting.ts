@@ -10,6 +10,7 @@ import {
   updateJobPosting,
 } from "../api/jobPosting";
 import type { JobPostingQuery, UpdateJobPostingInput } from "../api/jobPosting";
+import { AI_USAGE_QUERY_KEY } from "./useAI";
 import { getErrorMessage } from "../api/queryClient";
 import { useToast } from "../components/common/Toast";
 import { CALENDAR_QUERY_KEY } from "./useCalendar";
@@ -126,6 +127,7 @@ export const useAnalyzeJobFit = () => {
     onSettled: (_data, _error, id) => {
       queryClient.invalidateQueries({ queryKey: fitAnalysesKey(id) });
       queryClient.invalidateQueries({ queryKey: [...JOB_POSTINGS_QUERY_KEY, "list"] });
+      queryClient.invalidateQueries({ queryKey: AI_USAGE_QUERY_KEY });
     },
     onSuccess: () => {
       showToast("적합도 분석을 마쳤습니다.");
