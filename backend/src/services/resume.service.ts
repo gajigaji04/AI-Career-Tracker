@@ -26,6 +26,8 @@ const FILE_SIGNATURES: Record<string, number[]> = {
 };
 
 export const RESUME_FORMAT_ERROR = "PDF, DOC, DOCX 파일만 업로드할 수 있습니다.";
+export const RESUME_SIZE_ERROR = "이력서 파일은 10MB 이하만 업로드할 수 있습니다.";
+export const RESUME_UPLOAD_REQUEST_ERROR = "파일 업로드 요청이 올바르지 않습니다.";
 
 export const hasValidSignature = (mimetype: string, buffer: Buffer) => {
   const signature = FILE_SIGNATURES[mimetype];
