@@ -6,7 +6,7 @@ import { logger } from "../config/logger";
 /** 기능별 하루 사용 한도 (기능마다 따로 센다) */
 export const AI_DAILY_LIMIT = 10;
 
-/** 이 시간이 지난 PENDING 사용량 행은 중단된 호출로 보고 FAILED 로 정리한다 (Groq 호출은 최대 약 50초) */
+/** 이 시간이 지난 PENDING 사용량 행은 중단된 호출로 보고 한도 집계에서 뺀다 (Groq 호출은 최대 약 50초) */
 export const STALE_USAGE_PENDING_MS = 10 * 60 * 1000;
 
 export const AI_FEATURES: readonly AiFeature[] = [
@@ -40,6 +40,16 @@ export const kstDayStart = (now: Date = new Date()): Date => {
   );
 };
 
+/**
+ * 한도 집계 조건. 제한 시간이 지난 PENDING 행(서버 중단으로 끝나지 않은 호출)은 횟수에서 뺀다.
+ * 정상적으로 끝난 호출(SUCCEEDED)과 실패한 호출(FAILED)은 상태와 상관없이 그대로 센다.
+ */
+export const countedUsageWhere = (userId: string, dayStart: Date, now: Date) => ({
+  userId,
+  createdAt: { gte: dayStart },
+  NOT: { status: "PENDING" as const, createdAt: { lt: new Date(now.getTime() - STALE_USAGE_PENDING_MS) } },
+});
+
 export const limitExceededMessage = (feature: AiFeature) =>
   `오늘 ${FEATURE_LABELS[feature]} 한도(${AI_DAILY_LIMIT}회)를 모두 사용했습니다. 내일 0시(한국 시간) 이후 다시 시도해주세요.`;
 
@@ -56,15 +66,9 @@ export const reserveAiUsageInTx = async (
 ): Promise<string> => {
   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
 
-  // 서버가 호출 도중 죽으면 PENDING 으로 남는다. 제한 시간(호출 최대 약 50초)보다 훨씬 지난 행만
-  // FAILED 로 바꾼다. 횟수 집계는 상태와 상관없이 호출을 시작한 행을 모두 세므로 한도 계산은 바뀌지 않는다.
-  await tx.aiUsage.updateMany({
-    where: { userId, status: "PENDING", createdAt: { lt: new Date(now.getTime() - STALE_USAGE_PENDING_MS) } },
-    data: { status: "FAILED", completedAt: now },
-  });
-
+  // 서버가 호출 도중 죽은 PENDING 행은 집계에서 빠진다 (상태 값은 PENDING 으로 남는다)
   const used = await tx.aiUsage.count({
-    where: { userId, feature, createdAt: { gte: kstDayStart(now) } },
+    where: { ...countedUsageWhere(userId, kstDayStart(now), now), feature },
   });
   if (used >= AI_DAILY_LIMIT) throw new AppError(limitExceededMessage(feature), 429);
 
@@ -104,7 +108,7 @@ export const getAiUsage = async (userId: string, now: Date = new Date()) => {
   const dayStart = kstDayStart(now);
   const grouped = await prisma.aiUsage.groupBy({
     by: ["feature"],
-    where: { userId, createdAt: { gte: dayStart } },
+    where: countedUsageWhere(userId, dayStart, now),
     _count: { _all: true },
   });
   const usedByFeature = new Map(grouped.map((row) => [row.feature, row._count._all]));
