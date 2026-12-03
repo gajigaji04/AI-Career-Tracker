@@ -216,14 +216,14 @@ AI 생성 결과 (덮어쓰지 않고 누적)
 
 ## AiUsage
 
-AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을 시작한 요청만 한 행으로 남기며, 한도 초과로 막힌 요청은 남기지 않습니다.
+AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을 시작한 요청만 한 행으로 남기며, 한도 초과로 막힌 요청은 남기지 않습니다. 서버 중단으로 10분 넘게 PENDING 에 머문 행은 집계에서 빠집니다.
 
 | Column | Type | Description |
 | --- | --- | --- |
 | id | String (PK) | 기록 ID |
 | userId | String (FK → User, **ON DELETE CASCADE**) | 요청한 사용자 |
 | feature | Enum | COVER_LETTER, INTERVIEW_QUESTIONS, JOB_FIT, RESUME_ANALYSIS |
-| status | Enum | PENDING, SUCCEEDED, FAILED (실패도 횟수에 포함) |
+| status | Enum | PENDING, SUCCEEDED, FAILED (실패도 횟수에 포함, 10분 넘은 PENDING 은 집계 제외·상태는 그대로) |
 | promptTokens | Int? | 성공 응답의 입력 토큰 수 (응답에 없으면 null) |
 | completionTokens | Int? | 성공 응답의 출력 토큰 수 (응답에 없으면 null) |
 | createdAt | DateTime | 호출 시도 시각 (한국 시간 0시 기준으로 하루를 셈) |

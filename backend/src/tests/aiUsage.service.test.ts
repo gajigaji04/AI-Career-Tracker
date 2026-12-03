@@ -57,31 +57,32 @@ describe("aiUsage.service", () => {
 
       expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
       expect(usage.count).toHaveBeenCalledWith({
-        where: { userId: "user-1", feature: "JOB_FIT", createdAt: { gte: expect.any(Date) } },
+        where: {
+          userId: "user-1",
+          feature: "JOB_FIT",
+          createdAt: { gte: expect.any(Date) },
+          NOT: { status: "PENDING", createdAt: { lt: expect.any(Date) } },
+        },
       });
       expect(usage.create).toHaveBeenCalledWith({ data: { userId: "user-1", feature: "JOB_FIT" }, select: { id: true } });
       expect(id).toBe("usage-1");
     });
 
-    it("잠근 뒤 제한 시간이 지난 PENDING 행만 FAILED 로 정리하고, 횟수 집계 조건은 그대로 둔다", async () => {
+    it("제한 시간이 지난 PENDING 행은 횟수에서 빼고, 상태 값은 건드리지 않는다", async () => {
       const now = new Date("2026-12-02T03:00:00.000Z");
 
       await reserveAiUsageInTx(tx as never, "user-1", "JOB_FIT", now);
 
-      expect(usage.updateMany).toHaveBeenCalledWith({
+      const cutoff = new Date(now.getTime() - STALE_USAGE_PENDING_MS);
+      expect(usage.count).toHaveBeenCalledWith({
         where: {
           userId: "user-1",
-          status: "PENDING",
-          createdAt: { lt: new Date(now.getTime() - STALE_USAGE_PENDING_MS) },
+          feature: "JOB_FIT",
+          createdAt: { gte: kstDayStart(now) },
+          NOT: { status: "PENDING", createdAt: { lt: cutoff } },
         },
-        data: { status: "FAILED", completedAt: now },
       });
-      // 정리는 잠근 뒤, 횟수 집계 전에 일어난다
-      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(usage.updateMany.mock.invocationCallOrder[0]!);
-      expect(usage.updateMany.mock.invocationCallOrder[0]).toBeLessThan(usage.count.mock.invocationCallOrder[0]!);
-      expect(usage.count).toHaveBeenCalledWith({
-        where: { userId: "user-1", feature: "JOB_FIT", createdAt: { gte: expect.any(Date) } },
-      });
+      expect(usage.updateMany).not.toHaveBeenCalled();
     });
 
     it("한도(10회)에 도달하면 429 를 던지고 사용량 행을 만들지 않아야 한다", async () => {
@@ -118,6 +119,13 @@ describe("aiUsage.service", () => {
       usage.groupBy.mockResolvedValue([{ feature: "JOB_FIT", _count: { _all: 3 } }]);
 
       const result = await getAiUsage("user-1", new Date("2026-12-02T03:00:00.000Z"));
+
+      const now = new Date("2026-12-02T03:00:00.000Z");
+      expect(usage.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: "user-1", createdAt: { gte: kstDayStart(now) }, NOT: { status: "PENDING", createdAt: { lt: new Date(now.getTime() - STALE_USAGE_PENDING_MS) } } },
+        }),
+      );
 
       expect(result.limit).toBe(10);
       expect(result.resetsAt).toBe("2026-12-02T15:00:00.000Z");
