@@ -1154,6 +1154,17 @@ describe("POST /resumes — 허용하지 않는 파일 형식", () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ success: false, message: "파일이 없습니다." });
   });
+
+  it("10MB 를 넘는 파일이면 500 이 아니라 400 용량 오류를 반환하고 저장하지 않는다", async () => {
+    const res = await request(app)
+      .post("/resumes")
+      .set("Cookie", auth())
+      .attach("file", Buffer.alloc(10 * 1024 * 1024 + 1), { filename: "big.pdf", contentType: "application/pdf" });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ success: false, message: "이력서 파일은 10MB 이하만 업로드할 수 있습니다." });
+    expect(vi.mocked(prisma.resume).create).not.toHaveBeenCalled();
+  });
 });
 
 describe("정의되지 않은 라우트 / 에러 핸들러", () => {

@@ -1,10 +1,14 @@
-import { Router } from "express";
+import { NextFunction, Request, Response, Router } from "express";
 import multer from "multer";
 import { authenticate } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import { aiLimiter } from "../middlewares/rateLimit.middleware";
 import { AppError } from "../errors/AppError";
-import { RESUME_FORMAT_ERROR } from "../services/resume.service";
+import {
+  RESUME_FORMAT_ERROR,
+  RESUME_SIZE_ERROR,
+  RESUME_UPLOAD_REQUEST_ERROR,
+} from "../services/resume.service";
 import { analyzeResumeSchema } from "../validations/resume.validation";
 import {
   uploadResumeController,
@@ -30,10 +34,22 @@ const upload = multer({
   },
 });
 
+// multer 의 업로드 오류(용량 초과 등)는 AppError 가 아니라 500 으로 떨어지므로 400 으로 바꾼다
+const uploadSingleFile = (req: Request, res: Response, next: NextFunction) => {
+  upload.single("file")(req, res, (error?: unknown) => {
+    if (error instanceof multer.MulterError) {
+      const message =
+        error.code === "LIMIT_FILE_SIZE" ? RESUME_SIZE_ERROR : RESUME_UPLOAD_REQUEST_ERROR;
+      return next(new AppError(message, 400));
+    }
+    next(error);
+  });
+};
+
 router.use(authenticate);
 
 router.get("/", getResumesController);
-router.post("/", upload.single("file"), uploadResumeController);
+router.post("/", uploadSingleFile, uploadResumeController);
 router.delete("/:id", deleteResumeController);
 
 /**
