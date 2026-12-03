@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import Icon from "./Icon";
 import styles from "./Modal.module.css";
 
@@ -14,6 +14,13 @@ export default function Modal({ isOpen, onClose, title, children }: ModalProps) 
   const modalRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
 
+  // onClose 는 부모가 렌더마다 새 함수로 넘길 수 있다. effect 의존성에 넣으면 입력 중에도
+  // effect 가 다시 돌아 포커스를 이전 요소로 되돌리므로, 최신 값을 ref 에 두고 effect 는 열림 상태에만 건다.
+  const onCloseRef = useRef(onClose);
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -22,7 +29,7 @@ export default function Modal({ isOpen, onClose, title, children }: ModalProps) 
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -54,7 +61,7 @@ export default function Modal({ isOpen, onClose, title, children }: ModalProps) 
       document.body.style.overflow = originalOverflow;
       previouslyFocused.current?.focus();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
