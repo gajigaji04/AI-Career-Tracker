@@ -6,6 +6,9 @@ import { logger } from "../config/logger";
 /** 기능별 하루 사용 한도 (기능마다 따로 센다) */
 export const AI_DAILY_LIMIT = 10;
 
+/** 이 시간이 지난 PENDING 사용량 행은 중단된 호출로 보고 FAILED 로 정리한다 (Groq 호출은 최대 약 50초) */
+export const STALE_USAGE_PENDING_MS = 10 * 60 * 1000;
+
 export const AI_FEATURES: readonly AiFeature[] = [
   "COVER_LETTER",
   "INTERVIEW_QUESTIONS",
@@ -52,6 +55,13 @@ export const reserveAiUsageInTx = async (
   now: Date = new Date(),
 ): Promise<string> => {
   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+
+  // 서버가 호출 도중 죽으면 PENDING 으로 남는다. 제한 시간(호출 최대 약 50초)보다 훨씬 지난 행만
+  // FAILED 로 바꾼다. 횟수 집계는 상태와 상관없이 호출을 시작한 행을 모두 세므로 한도 계산은 바뀌지 않는다.
+  await tx.aiUsage.updateMany({
+    where: { userId, status: "PENDING", createdAt: { lt: new Date(now.getTime() - STALE_USAGE_PENDING_MS) } },
+    data: { status: "FAILED", completedAt: now },
+  });
 
   const used = await tx.aiUsage.count({
     where: { userId, feature, createdAt: { gte: kstDayStart(now) } },
