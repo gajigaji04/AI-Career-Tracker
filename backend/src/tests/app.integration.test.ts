@@ -380,7 +380,8 @@ describe("PATCH /auth/me/password — 비밀번호 변경", () => {
     const res = await request(app).patch("/auth/me/password").set("Cookie", auth()).send(body);
 
     expect(res.status).toBe(400);
-    expect(mockUser.findUnique).not.toHaveBeenCalled();
+    // 인증 확인 조회 1회만 있어야 한다 (비밀번호 검증 조회·서비스 호출 없음)
+    expect(mockUser.findUnique).toHaveBeenCalledTimes(1);
   });
 
   it("현재 비밀번호가 틀리면 400 (401 이 아니므로 프론트가 토큰 재발급을 시도하지 않음)", async () => {
@@ -452,7 +453,8 @@ describe("DELETE /auth/me — 회원 탈퇴", () => {
     const res = await request(app).delete("/auth/me").set("Cookie", auth()).send(body);
 
     expect(res.status).toBe(400);
-    expect(mockUser.findUnique).not.toHaveBeenCalled();
+    // 인증 확인 조회 1회만 있어야 한다 (비밀번호 검증 조회·서비스 호출 없음)
+    expect(mockUser.findUnique).toHaveBeenCalledTimes(1);
   });
 
   it("비밀번호가 틀리면 400 이고 아무것도 지우지 않는다", async () => {
@@ -1363,5 +1365,38 @@ describe("목록 API — 페이지네이션·검색·필터 (#89)", () => {
   it("목록 API 는 인증이 없으면 401", async () => {
     const res = await request(app).get("/projects/tech-stacks");
     expect(res.status).toBe(401);
+  });
+});
+
+describe("탈퇴한 사용자의 남은 토큰 (인증 미들웨어)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const token = () => jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" });
+
+  it("토큰은 유효하지만 사용자가 없으면 401 이고 생성 요청은 서비스까지 가지 않는다", async () => {
+    mockUser.findUnique.mockResolvedValueOnce(null as never);
+
+    const res = await request(app)
+      .post("/studies")
+      .set("Cookie", [`accessToken=${token()}`])
+      .send({});
+
+    expect(res.status).toBe(401);
+    expect(res.body.success).toBe(false);
+    expect(mockStudy.create).not.toHaveBeenCalled();
+  });
+
+  it("사용자 조회 중 DB 오류가 나면 401 이 아니라 500 을 반환한다", async () => {
+    mockUser.findUnique.mockRejectedValueOnce(new Error("db down"));
+
+    const res = await request(app)
+      .post("/studies")
+      .set("Cookie", [`accessToken=${token()}`])
+      .send({});
+
+    expect(res.status).toBe(500);
+    expect(mockStudy.create).not.toHaveBeenCalled();
   });
 });
