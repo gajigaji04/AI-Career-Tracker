@@ -48,8 +48,73 @@ const uploadSingleFile = (req: Request, res: Response, next: NextFunction) => {
 
 router.use(authenticate);
 
+/**
+ * @swagger
+ * /resumes:
+ *   get:
+ *     summary: 이력서 목록
+ *     description: 다운로드 URL 은 5분짜리 서명 URL 입니다.
+ *     tags: [Resumes]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: 이력서 목록
+ *       401:
+ *         description: 인증 필요
+ */
 router.get("/", getResumesController);
+/**
+ * @swagger
+ * /resumes:
+ *   post:
+ *     summary: 이력서 업로드
+ *     description: |
+ *       PDF·DOC·DOCX 파일만 받습니다 (파일 시그니처 검증). 10MB 이하.
+ *     tags: [Resumes]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [file]
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *     responses:
+ *       201:
+ *         description: 업로드된 이력서
+ *       400:
+ *         description: 형식 오류 / 10MB 초과 / 요청 형식 오류 (메시지로 구분)
+ *       401:
+ *         description: 인증 필요
+ */
 router.post("/", uploadSingleFile, uploadResumeController);
+/**
+ * @swagger
+ * /resumes/{id}:
+ *   delete:
+ *     summary: 이력서 삭제
+ *     description: S3 객체와 AI 분석 기록을 함께 삭제합니다.
+ *     tags: [Resumes]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: 삭제 완료
+ *       404:
+ *         description: 이력서가 없거나 본인 것이 아님
+ */
 router.delete("/:id", deleteResumeController);
 
 /**

@@ -65,13 +65,105 @@ router.use(authenticate);
  */
 router.get("/usage", getAiUsageController);
 
+/**
+ * @swagger
+ * /ai/cover-letter:
+ *   post:
+ *     summary: 자기소개서 초안 생성
+ *     description: |
+ *       지원 건의 공고·프로필·이력서 정보를 바탕으로 자기소개서 초안을 만들고 생성 이력으로 저장합니다.
+ *       하루 기능별 10회까지 쓸 수 있습니다 (한국 시간 0시 초기화). 외부 AI 호출을 시작한 요청은 실패해도 횟수에 포함됩니다.
+ *       AI 요청 제한(시간당 20회)이 적용됩니다.
+ *     tags: [AI]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [applicationId]
+ *             properties:
+ *               applicationId:
+ *                 type: string
+ *                 description: 지원 내역 ID (본인 것만)
+ *     responses:
+ *       201:
+ *         description: 생성된 자기소개서 이력
+ *       400:
+ *         description: 검증 실패
+ *       404:
+ *         description: 지원 내역이 없거나 본인 것이 아님
+ *       429:
+ *         description: 오늘의 사용 한도 또는 시간당 요청 제한 초과
+ *       502:
+ *         description: AI 응답 실패 (사용량에는 포함됨)
+ */
 router.post("/cover-letter", aiLimiter, validate(generateAnalysisSchema), coverLetterController);
+/**
+ * @swagger
+ * /ai/interview-questions:
+ *   post:
+ *     summary: 예상 면접 질문 생성
+ *     description: |
+ *       지원 건의 공고·프로필·이력서 정보를 바탕으로 예상 면접 질문을 만들고 생성 이력으로 저장합니다.
+ *       하루 기능별 10회까지 쓸 수 있습니다 (한국 시간 0시 초기화). AI 요청 제한(시간당 20회)이 적용됩니다.
+ *     tags: [AI]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [applicationId]
+ *             properties:
+ *               applicationId:
+ *                 type: string
+ *                 description: 지원 내역 ID (본인 것만)
+ *     responses:
+ *       201:
+ *         description: 생성된 면접 질문 이력
+ *       400:
+ *         description: 검증 실패
+ *       404:
+ *         description: 지원 내역이 없거나 본인 것이 아님
+ *       429:
+ *         description: 오늘의 사용 한도 또는 시간당 요청 제한 초과
+ *       502:
+ *         description: AI 응답 실패
+ */
 router.post(
   "/interview-questions",
   aiLimiter,
   validate(generateAnalysisSchema),
   interviewQuestionsController,
 );
+/**
+ * @swagger
+ * /ai/analyses/{applicationId}:
+ *   get:
+ *     summary: 지원 건별 AI 생성 이력
+ *     description: 자기소개서·면접 질문 생성 이력을 최신순으로 돌려줍니다.
+ *     tags: [AI]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: applicationId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: 생성 이력 목록
+ *       401:
+ *         description: 인증 필요
+ *       404:
+ *         description: 지원 내역이 없거나 본인 것이 아님
+ */
 router.get("/analyses/:applicationId", getAiAnalysesController);
 
 export default router;
