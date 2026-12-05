@@ -5,6 +5,9 @@ import { AppError } from "../errors/AppError";
 import { logger } from "../config/logger";
 import { buildCandidateBlock, sanitizeForPrompt } from "./promptContext";
 import { finishAiUsage, reserveAiUsage, type CompletionUsage } from "./aiUsage.service";
+import type { Prisma } from "@prisma/client";
+import { takeFor, toPage } from "./pagination";
+import type { PageListQuery } from "../validations/listQuery";
 
 // SDK 기본값(60초 타임아웃 · 재시도 2회)이면 최악의 경우 응답까지 몇 분이 걸려
 // Nginx proxy_read_timeout(기본 60초)을 넘긴다. 25초 × (1 + 재시도 1회)로 제한.
@@ -195,9 +198,18 @@ export const generateInterviewQuestions = async (
   });
 };
 
-export const getAiAnalyses = async (userId: string, applicationId: string) => {
-  return prisma.aiAnalysis.findMany({
-    where: { userId, applicationId },
-    orderBy: { createdAt: "desc" },
+export const getAiAnalyses = async (userId: string, applicationId: string, query: PageListQuery = {}) => {
+  const conditions: Prisma.AiAnalysisWhereInput[] = [];
+  if (query.cursor) {
+    const { value, id } = query.cursor;
+    conditions.push({ OR: [{ createdAt: { lt: value } }, { createdAt: value, id: { lt: id } }] });
+  }
+
+  const rows = await prisma.aiAnalysis.findMany({
+    where: { userId, applicationId, AND: conditions },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...takeFor(query.limit),
   });
+
+  return toPage(rows, query.limit, (row) => row.createdAt);
 };

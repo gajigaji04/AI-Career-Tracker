@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useApplication } from "../hooks/useApplication";
 import { useAiAnalyses, useGenerateCoverLetter, useGenerateInterviewQuestions } from "../hooks/useAI";
+import { flattenPages } from "../hooks/useCursorList";
 import AiUsageNote from "../components/ai/AiUsageNote";
 import Badge from "../components/common/Badge";
 import Button from "../components/common/Button";
 import Card from "../components/common/Card";
 import EmptyState from "../components/common/EmptyState";
+import LoadMore from "../components/common/LoadMore";
 import Icon from "../components/common/Icon";
 import type { IconName } from "../components/common/Icon";
 import PageHeader from "../components/common/PageHeader";
@@ -38,12 +40,16 @@ export default function AIPage() {
   const [activeResult, setActiveResult] = useState<AiAnalysis | null>(null);
   const { showToast } = useToast();
 
-  const { data: analysesData, isLoading: isLoadingHistory } = useAiAnalyses(selectedAppId);
+  const history = useAiAnalyses(selectedAppId);
   const generateCoverLetter = useGenerateCoverLetter();
   const generateInterviewQuestions = useGenerateInterviewQuestions();
 
   const applications: Application[] = appData?.data ?? [];
-  const analyses: AiAnalysis[] = analysesData?.data ?? [];
+  // 지원 내역을 바꾸는 동안 이전 지원의 기록이 잠깐 보이지 않도록 placeholder 는 비워서 본다
+  const analyses: AiAnalysis[] = useMemo(
+    () => (history.isPlaceholderData ? [] : flattenPages(history.data)),
+    [history.data, history.isPlaceholderData],
+  );
   const selectedApp = applications.find((a) => a.id === selectedAppId);
 
   const isGenerating = generateCoverLetter.isPending || generateInterviewQuestions.isPending;
@@ -216,11 +222,19 @@ export default function AIPage() {
 
               {selectedAppId && (
                 <Card title="이전 생성 기록" padding="none">
-                  {isLoadingHistory ? (
+                  {history.isLoading || history.isPlaceholderData ? (
                     <div className={styles.historyLoading}>
                       <Spinner size={16} />
                     </div>
+                  ) : history.isError && !history.isFetchNextPageError ? (
+                    <div className={styles.historyEmpty} role="alert">
+                      <p>생성 기록을 불러오지 못했습니다.</p>
+                      <Button variant="secondary" size="sm" icon="refresh" onClick={() => void history.refetch()}>
+                        다시 시도
+                      </Button>
+                    </div>
                   ) : analyses.length > 0 ? (
+                    <>
                     <ul className={styles.history}>
                       {analyses.map((item) => (
                         <li key={item.id}>
@@ -244,6 +258,13 @@ export default function AIPage() {
                         </li>
                       ))}
                     </ul>
+                    <LoadMore
+                      hasNextPage={history.hasNextPage}
+                      isFetchingNextPage={history.isFetchingNextPage}
+                      isError={history.isFetchNextPageError}
+                      onLoadMore={() => void history.fetchNextPage()}
+                    />
+                    </>
                   ) : (
                     <p className={styles.historyEmpty}>아직 생성된 기록이 없습니다.</p>
                   )}

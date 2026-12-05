@@ -11,6 +11,8 @@ import type { Prisma as PrismaTypes } from "@prisma/client";
 import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import { logger } from "../config/logger";
+import { takeFor, toPage } from "./pagination";
+import type { ResumeListQuery } from "../validations/listQuery";
 
 const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
 const NOT_FOUND_MESSAGE = "이력서를 찾을 수 없습니다.";
@@ -105,14 +107,24 @@ export const uploadResume = async (
 // S3 버킷이 퍼블릭 액세스 차단으로 바뀐 뒤로, DB에 저장된 fileUrl(고정 S3 주소)은
 // 더 이상 브라우저에서 직접 열리지 않는다. 목록 조회 때마다 그 자리에서 짧게만
 // 유효한 서명 URL로 바꿔서 내려준다 (이력서는 개인정보라 영구 공개 링크를 피하는 목적도 겸함).
-export const getResumes = async (userId: string) => {
-  const resumes = await prisma.resume.findMany({
-    where: { userId },
-    orderBy: { version: "desc" },
-  });
+export const getResumes = async (userId: string, query: ResumeListQuery = {}) => {
+  const conditions: Prisma.ResumeWhereInput[] = [];
 
-  return Promise.all(
-    resumes.map(async (resume: (typeof resumes)[number]) => {
+  if (query.cursor) {
+    const { value, id } = query.cursor;
+    conditions.push({ OR: [{ version: { lt: value } }, { version: value, id: { lt: id } }] });
+  }
+
+  const rows = await prisma.resume.findMany({
+    where: { userId, AND: conditions },
+    orderBy: [{ version: "desc" }, { id: "desc" }],
+    ...takeFor(query.limit),
+  });
+  const page = toPage(rows, query.limit, (row) => row.version);
+
+  // 서명 URL 은 이 페이지에 담긴 항목에만 만든다
+  const items = await Promise.all(
+    page.items.map(async (resume) => {
       const key = resume.fileUrl.split(".amazonaws.com/")[1];
       if (!key) return resume;
 
@@ -125,6 +137,8 @@ export const getResumes = async (userId: string) => {
       return { ...resume, fileUrl };
     }),
   );
+
+  return { items, nextCursor: page.nextCursor };
 };
 
 /** 내 이력서 (없거나 남의 것이면 404) */

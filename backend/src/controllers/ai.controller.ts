@@ -2,6 +2,7 @@ import { Response } from "express";
 import { AuthRequest } from "../middlewares/auth.middleware";
 import { generateCoverLetter, generateInterviewQuestions, getAiAnalyses } from "../services/ai.service";
 import { getAiUsage } from "../services/aiUsage.service";
+import { pageListQuerySchema } from "../validations/listQuery";
 
 export const coverLetterController = async (req: AuthRequest, res: Response) => {
   const result = await generateCoverLetter(req.userId!, req.body.applicationId as string);
@@ -19,7 +20,12 @@ export const getAiUsageController = async (req: AuthRequest, res: Response) => {
 };
 
 export const getAiAnalysesController = async (req: AuthRequest, res: Response) => {
-  const applicationId = req.params.applicationId as string;
-  const results = await getAiAnalyses(req.userId!, applicationId);
-  res.json({ success: true, data: results });
+  const result = pageListQuerySchema.safeParse(req.query);
+  if (!result.success) {
+    res.status(400).json({ success: false, errors: result.error.flatten() });
+    return;
+  }
+
+  const page = await getAiAnalyses(req.userId!, req.params.applicationId as string, result.data);
+  res.json({ success: true, data: page.items, nextCursor: page.nextCursor });
 };

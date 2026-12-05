@@ -1,5 +1,5 @@
 import { api } from "./axios";
-import type { ApiResponse } from "../types/api";
+import type { ApiListResponse, ApiResponse, ListQuery } from "../types/api";
 
 export type AiAnalysisType = "COVER_LETTER" | "INTERVIEW_QUESTIONS";
 
@@ -38,7 +38,8 @@ export const getAiUsage = async () => {
   return res.data;
 };
 
-export const getAiAnalyses = async (applicationId: string) => {
-  const res = await api.get<ApiResponse<AiAnalysis[]>>(`/ai/analyses/${applicationId}`);
+/** 지원 내역의 AI 생성 기록 (최신순). limit 을 주면 cursor 페이지네이션 */
+export const getAiAnalyses = async (applicationId: string, params: ListQuery = {}) => {
+  const res = await api.get<ApiListResponse<AiAnalysis>>(`/ai/analyses/${applicationId}`, { params });
   return res.data;
 };

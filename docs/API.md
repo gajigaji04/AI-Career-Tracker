@@ -48,7 +48,7 @@
 ```
 
 - 정렬은 "정렬 기준 시각 내림차순 → id 내림차순" 으로 고정합니다. 정렬 시각이 같은 항목이 페이지 경계에 걸려도 중복·누락이 없습니다.
-- `cursor` 는 마지막 항목의 [정렬 시각, id] 를 base64url 로 묶은 값입니다. 그 항목이 삭제돼도 다음 페이지를 이어서 받을 수 있습니다. 클라이언트는 값을 해석하지 말고 그대로 넘깁니다.
+- `cursor` 는 마지막 항목의 [정렬 값, id] 를 base64url 로 묶은 값입니다. 정렬 값은 시각이고, 이력서 목록만 `version`(정수)입니다. 두 종류는 서로 받지 않습니다(400). 그 항목이 삭제돼도 다음 페이지를 이어서 받을 수 있습니다. 클라이언트는 값을 해석하지 말고 그대로 넘깁니다.
 - `nextCursor` 가 `null` 이면 마지막 페이지입니다.
 - `limit` 범위 밖, 형식이 잘못된 `cursor`, 정해진 값이 아닌 필터, 같은 쿼리를 여러 번 보낸 경우는 400 입니다.
 
@@ -140,10 +140,10 @@
 
 | Method | URL | 설명 |
 | --- | --- | --- |
-| GET | /resumes | 목록 (다운로드 URL 은 5분짜리 서명 URL) |
+| GET | /resumes | 목록 (version 내림차순, `cursor`·`limit` 지원 · 다운로드 URL 은 5분짜리 서명 URL, 응답에 담긴 항목에만 생성) |
 | POST | /resumes | 업로드 (`multipart/form-data`, 필드명 `file`, PDF/DOC/DOCX, 10MB, 파일 시그니처 검증 · 그 외 형식은 400 "PDF, DOC, DOCX 파일만 업로드할 수 있습니다.") |
 | DELETE | /resumes/:id | 삭제 (S3 객체·AI 분석 기록 포함) |
-| GET | /resumes/:id/analyses | AI 분석 기록 (최신순 10건, 기준 공고 `jobPosting` 포함). 2분 넘게 PENDING 인 기록은 FAILED 로 정리 |
+| GET | /resumes/:id/analyses | AI 분석 기록 (최신순 → id 순, `cursor`·`limit` 지원, 기준 공고 `jobPosting` 포함). 2분 넘게 PENDING 인 기록은 FAILED 로 정리. **`limit` 을 생략하면 전체를 돌려주므로 화면은 `limit` 을 명시** |
 | POST | /resumes/:id/analyses | AI 분석 실행 (body 선택: `jobPostingId` — 본인 공고만). 요청 제한 1시간 20회 |
 
 이력서 분석 응답·상태:
@@ -159,7 +159,7 @@
 | --- | --- | --- | --- |
 | POST | /ai/cover-letter | 자기소개서 초안 생성 (`applicationId`) | 1시간 20회 |
 | POST | /ai/interview-questions | 예상 면접 질문 생성 (`applicationId`) | 1시간 20회 |
-| GET | /ai/analyses/:applicationId | 지원 건별 생성 이력 | |
+| GET | /ai/analyses/:applicationId | 지원 건별 생성 이력 (최신순 → id 순, `cursor`·`limit` 지원) | |
 | GET | /ai/usage | 오늘의 기능별 사용량·남은 횟수 (`features[]`, `limit`, `resetsAt`) | |
 
 - 기능별 하루 10회 한도입니다 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 한도를 넘으면 429 를 돌려주고 AI 를 호출하지 않습니다. 공고 적합도·이력서 분석은 429 때 분석 기록이 FAILED 로 남고 안내 메시지가 `errorMessage` 에 들어갑니다.

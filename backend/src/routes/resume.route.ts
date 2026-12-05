@@ -52,14 +52,27 @@ router.use(authenticate);
  * @swagger
  * /resumes:
  *   get:
- *     summary: 이력서 목록
- *     description: 다운로드 URL 은 5분짜리 서명 URL 입니다.
+ *     summary: 이력서 목록 (version 내림차순, cursor 페이지네이션)
+ *     description: 다운로드 URL 은 5분짜리 서명 URL 입니다. 서명 URL 은 응답에 담긴 항목에만 만듭니다.
  *     tags: [Resumes]
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: 이전 응답의 nextCursor. 생략하면 첫 페이지
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *         description: 한 번에 받을 개수. 생략하면 전체 목록 (nextCursor 는 null)
  *     responses:
  *       200:
- *         description: 이력서 목록
+ *         description: 이력서 목록 (data) 과 다음 페이지 cursor (nextCursor)
  *       401:
  *         description: 인증 필요
  */
@@ -163,7 +176,7 @@ router.delete("/:id", deleteResumeController);
  *       502:
  *         description: 이력서 파일을 읽지 못했거나 AI 응답 실패. FAILED 기록에 사유 저장
  *   get:
- *     summary: 이력서 AI 분석 기록 (최신순, 최근 10건)
+ *     summary: 이력서 AI 분석 기록 (최신순 → id 순, cursor 페이지네이션)
  *     description: 2분 넘게 진행 중(PENDING)인 기록은 실패로 정리한 뒤 반환합니다.
  *     tags: [Resumes]
  *     security:
@@ -174,9 +187,21 @@ router.delete("/:id", deleteResumeController);
  *         required: true
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: 이전 응답의 nextCursor. 생략하면 첫 페이지
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *         description: 한 번에 받을 개수. 생략하면 전체 목록 (nextCursor 는 null)
  *     responses:
  *       200:
- *         description: 분석 기록 목록
+ *         description: 분석 기록 목록 (data) 과 다음 페이지 cursor (nextCursor)
  *       404:
  *         description: 이력서가 없거나 본인 것이 아님
  */

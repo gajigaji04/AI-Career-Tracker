@@ -21,7 +21,7 @@ import {
 } from "../hooks/useApplication";
 import { useDashboard } from "../hooks/useDashboard";
 import { useCreateProject, useDeleteProject, useProjectTechStacks, useUpdateProject } from "../hooks/useProject";
-import { useDeleteResume, useResumes, useUploadResume } from "../hooks/useResume";
+import { useDeleteResume, useUploadResume } from "../hooks/useResume";
 import { useCreateStudy, useDeleteStudy, useUpdateStudy } from "../hooks/useStudies";
 import { useCountUp } from "../hooks/useCountUp";
 import { useCalendarEvents } from "../hooks/useCalendar";
@@ -253,7 +253,6 @@ describe("조회 훅", () => {
     ["useApplicationStatusCounts", useApplicationStatusCounts, applicationApi.getApplicationStatusCounts],
     ["useDashboard", useDashboard, dashboardApi.getDashboard],
     ["useProjectTechStacks", useProjectTechStacks, projectApi.getProjectTechStacks],
-    ["useResumes", useResumes, resumeApi.getResumes],
   ] as const)("%s: API 응답을 그대로 데이터로 준다", async (_name, useHook, apiFn) => {
     const body = { success: true as const, data: [] };
     vi.mocked(apiFn).mockResolvedValue(body as never);
@@ -314,7 +313,7 @@ describe("조회 훅", () => {
   });
 
   it("useAiAnalyses: 지원 내역을 고르기 전에는 요청하지 않는다", async () => {
-    vi.mocked(aiApi.getAiAnalyses).mockResolvedValue({ success: true, data: [] });
+    vi.mocked(aiApi.getAiAnalyses).mockResolvedValue({ success: true, data: [], nextCursor: null });
     const { wrapper } = setup();
 
     const { result, rerender } = renderHook(({ id }) => useAiAnalyses(id), {
@@ -327,7 +326,7 @@ describe("조회 훅", () => {
     rerender({ id: "app1" });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(aiApi.getAiAnalyses).toHaveBeenCalledWith("app1");
+    expect(aiApi.getAiAnalyses).toHaveBeenCalledWith("app1", { limit: 20 });
   });
 });
 

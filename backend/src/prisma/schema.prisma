@@ -247,7 +247,7 @@ model ResumeAnalysis {
   userId       String
   user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([resumeId, createdAt])
+  @@index([resumeId, createdAt, id])
   @@index([jobPostingId])
 }
 

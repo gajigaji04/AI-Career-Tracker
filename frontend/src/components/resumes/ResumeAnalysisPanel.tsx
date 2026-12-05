@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Resume, ResumeAnalysis } from "../../api/resume";
 import { useAnalyzeResume, useResumeAnalyses } from "../../hooks/useResume";
 import { useJobPostings } from "../../hooks/useJobPosting";
+import { flattenPages } from "../../hooks/useCursorList";
 import AiUsageNote from "../ai/AiUsageNote";
 import Badge from "../common/Badge";
 import Button from "../common/Button";
 import Card from "../common/Card";
 import EmptyState from "../common/EmptyState";
+import LoadMore from "../common/LoadMore";
 import Icon from "../common/Icon";
 import PageState from "../common/PageState";
 import Select from "../common/Select";
@@ -109,7 +111,11 @@ export default function ResumeAnalysisPanel({ resumes }: ResumeAnalysisPanelProp
   const postingsQuery = useJobPostings({ sort: "recent" });
   const analyze = useAnalyzeResume();
 
-  const analyses = analysesQuery.data?.data ?? [];
+  // 다른 이력서로 바꾸는 동안 이전 이력서의 기록이 잠깐 보이지 않도록 placeholder 는 비워서 본다
+  const analyses = useMemo(
+    () => (analysesQuery.isPlaceholderData ? [] : flattenPages(analysesQuery.data)),
+    [analysesQuery.data, analysesQuery.isPlaceholderData],
+  );
   // 새 분석이 끝나면 목록 맨 앞(최신)이 바뀌므로, 선택값이 목록에 없으면 최신을 보여 준다
   const selected = analyses.find((a) => a.id === selectedAnalysisId) ?? analyses[0];
   const latestPending = analyses[0]?.status === "PENDING";
@@ -167,8 +173,8 @@ export default function ResumeAnalysisPanel({ resumes }: ResumeAnalysisPanelProp
       <AiUsageNote features={["RESUME_ANALYSIS"]} />
 
       <PageState
-        isLoading={analysesQuery.isLoading}
-        isError={analysesQuery.isError}
+        isLoading={analysesQuery.isLoading || analysesQuery.isPlaceholderData}
+        isError={analysesQuery.isError && !analysesQuery.isFetchNextPageError}
         errorMessage="분석 기록을 불러오지 못했습니다."
         onRetry={() => void analysesQuery.refetch()}
       >
@@ -225,6 +231,12 @@ export default function ResumeAnalysisPanel({ resumes }: ResumeAnalysisPanelProp
                 );
               })}
             </ul>
+            <LoadMore
+              hasNextPage={analysesQuery.hasNextPage}
+              isFetchingNextPage={analysesQuery.isFetchingNextPage}
+              isError={analysesQuery.isFetchNextPageError}
+              onLoadMore={() => void analysesQuery.fetchNextPage()}
+            />
           </section>
         )}
       </PageState>

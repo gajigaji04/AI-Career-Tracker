@@ -2,6 +2,9 @@ import { z } from "zod";
 import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import { logger } from "../config/logger";
+import type { Prisma } from "@prisma/client";
+import { takeFor, toPage } from "./pagination";
+import type { PageListQuery } from "../validations/listQuery";
 import { meteredCompletion, type ChatMessage } from "./ai.service";
 import { sanitizeForPrompt } from "./promptContext";
 import { findOwnedJobPosting } from "./jobPosting.service";
@@ -13,7 +16,6 @@ import { extractResumeText, ResumeTextError } from "./resumeText.service";
  * 파일 읽기·텍스트 추출 + Groq 호출(최대 25초 × 2회)이라 정상 요청은 이 안에 끝난다.
  */
 export const STALE_PENDING_MS = 2 * 60 * 1000;
-const HISTORY_LIMIT = 10;
 const MAX_TOKENS = 1500;
 /** 공고와 함께 보낼 때 공고 본문 최대 길이 (이력서 본문과 합쳐 토큰 한도 안에 들어오도록) */
 export const POSTING_CONTENT_MAX = 3000;
@@ -198,15 +200,23 @@ export const analyzeResume = async (userId: string, resumeId: string, jobPosting
   }
 };
 
-/** 이력서의 분석 기록 (최신순, 최근 10건). 중단된 PENDING 은 조회 전에 FAILED 로 정리한다 */
-export const getResumeAnalyses = async (userId: string, resumeId: string) => {
+/** 이력서의 분석 기록 (최신순 → id 순, cursor 페이지네이션). 중단된 PENDING 은 조회 전에 FAILED 로 정리한다 */
+export const getResumeAnalyses = async (userId: string, resumeId: string, query: PageListQuery = {}) => {
   await findOwnedResume(resumeId, userId);
   await expireStalePending(prisma, resumeId, new Date());
 
-  return prisma.resumeAnalysis.findMany({
-    where: { resumeId, userId },
-    orderBy: { createdAt: "desc" },
-    take: HISTORY_LIMIT,
+  const conditions: Prisma.ResumeAnalysisWhereInput[] = [];
+  if (query.cursor) {
+    const { value, id } = query.cursor;
+    conditions.push({ OR: [{ createdAt: { lt: value } }, { createdAt: value, id: { lt: id } }] });
+  }
+
+  const rows = await prisma.resumeAnalysis.findMany({
+    where: { resumeId, userId, AND: conditions },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...takeFor(query.limit),
     include: { jobPosting: { select: { id: true, companyName: true, position: true } } },
   });
+
+  return toPage(rows, query.limit, (row) => row.createdAt);
 };

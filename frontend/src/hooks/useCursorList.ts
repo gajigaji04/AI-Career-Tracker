@@ -15,6 +15,7 @@ export const useCursorList = <T, F extends object>(
   baseKey: QueryKey,
   fetchPage: (query: F & ListQuery) => Promise<ApiListResponse<T>>,
   filters: F,
+  options: { enabled?: boolean } = {},
 ) => {
   return useInfiniteQuery({
     queryKey: [...baseKey, "list", filters],
@@ -23,9 +24,22 @@ export const useCursorList = <T, F extends object>(
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
+    enabled: options.enabled ?? true,
   });
 };
 
-/** 받은 페이지들을 한 목록으로 */
-export const flattenPages = <T>(data: { pages: ApiListResponse<T>[] } | undefined): T[] =>
-  data?.pages.flatMap((page) => page.data) ?? [];
+/**
+ * 받은 페이지들을 한 목록으로. 같은 id 가 여러 페이지에 걸쳐 오면(목록이 바뀌는 중 경계가 겹침) 처음 것만 남긴다.
+ */
+export const flattenPages = <T extends { id: string }>(data: { pages: ApiListResponse<T>[] } | undefined): T[] => {
+  const seen = new Set<string>();
+  const rows: T[] = [];
+  for (const page of data?.pages ?? []) {
+    for (const row of page.data) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      rows.push(row);
+    }
+  }
+  return rows;
+};

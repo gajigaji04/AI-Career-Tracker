@@ -34,7 +34,7 @@ const analysis = (overrides: Partial<ResumeAnalysis>): ResumeAnalysis => ({
   ...overrides,
 });
 
-const ok = <T,>(data: T) => ({ success: true as const, data });
+const ok = <T,>(data: T) => ({ success: true as const, data, nextCursor: null });
 
 const unprocessable = (message: string) =>
   new AxiosError("Unprocessable", "ERR_BAD_REQUEST", undefined, undefined, {
@@ -107,7 +107,7 @@ describe("ResumePage", () => {
       "이 버전은 아직 분석한 적이 없습니다",
     )).toBeInTheDocument();
     expect(within(panel()).getByLabelText("분석할 이력서")).toHaveValue("r2");
-    expect(resumeApi.getResumeAnalyses).toHaveBeenCalledWith("r2");
+    expect(resumeApi.getResumeAnalyses).toHaveBeenCalledWith("r2", { limit: 20 });
   });
 
   it("완료된 분석은 총평·강점·보완점·추천 수정 사항을 보여 준다", async () => {

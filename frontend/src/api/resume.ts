@@ -1,5 +1,5 @@
 import { api } from "./axios";
-import type { ApiMessage, ApiResponse } from "../types/api";
+import type { ApiListResponse, ApiMessage, ApiResponse, ListQuery } from "../types/api";
 
 export type Resume = {
   id: string;
@@ -30,8 +30,9 @@ export type ResumeAnalysis = {
   completedAt: string | null;
 };
 
-export const getResumes = async () => {
-  const res = await api.get<ApiResponse<Resume[]>>("/resumes");
+/** 이력서 목록 (version 내림차순). limit 을 주면 cursor 페이지네이션 */
+export const getResumes = async (params: ListQuery = {}) => {
+  const res = await api.get<ApiListResponse<Resume>>("/resumes", { params });
   return res.data;
 };
 
@@ -49,8 +50,9 @@ export const deleteResume = async (id: string) => {
   return res.data;
 };
 
-export const getResumeAnalyses = async (resumeId: string) => {
-  const res = await api.get<ApiResponse<ResumeAnalysis[]>>(`/resumes/${resumeId}/analyses`);
+/** 이력서 분석 기록 (최신순). limit 을 주면 cursor 페이지네이션 */
+export const getResumeAnalyses = async (resumeId: string, params: ListQuery = {}) => {
+  const res = await api.get<ApiListResponse<ResumeAnalysis>>(`/resumes/${resumeId}/analyses`, { params });
   return res.data;
 };
 

@@ -1,3 +1,4 @@
+import { decodeCursor } from "../services/pagination";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("../prisma/prisma", () => ({
@@ -230,18 +231,19 @@ describe("ResumeService", () => {
 
   // ── getResumes() ───────────────────────────────────────────────────────────
   describe("getResumes()", () => {
-    it("해당 유저의 이력서 목록을, fileUrl을 서명된 URL로 바꿔서 반환해야 한다", async () => {
+    it("이력서 목록을 version 내림차순 → id 순으로 조회하고, fileUrl 을 서명된 URL 로 바꿔서 반환해야 한다", async () => {
       mockResume.findMany.mockResolvedValue([fakeResume] as never);
       mockGetSignedUrl.mockResolvedValue("https://signed.example.com/resume.pdf?sig=abc" as never);
 
       const result = await getResumes(USER_ID);
 
-      expect(result).toEqual([
-        { ...fakeResume, fileUrl: "https://signed.example.com/resume.pdf?sig=abc" },
-      ]);
+      expect(result).toEqual({
+        items: [{ ...fakeResume, fileUrl: "https://signed.example.com/resume.pdf?sig=abc" }],
+        nextCursor: null,
+      });
       expect(mockResume.findMany).toHaveBeenCalledWith({
-        where: { userId: USER_ID },
-        orderBy: { version: "desc" },
+        where: { userId: USER_ID, AND: [] },
+        orderBy: [{ version: "desc" }, { id: "desc" }],
       });
 
       // 5분짜리 서명 URL을 원본 S3 key로 발급하는지 확인
@@ -257,12 +259,41 @@ describe("ResumeService", () => {
       );
     });
 
-    it("이력서가 없으면 빈 배열을 반환해야 한다", async () => {
+    it("limit 보다 한 개 더 있으면 limit 개만 주고, 그 항목에만 서명 URL 을 만든다", async () => {
+      const newer = { ...fakeResume, id: "resume-v2", version: 2 };
+      const older = { ...fakeResume, id: "resume-v1", version: 1 };
+      mockResume.findMany.mockResolvedValue([newer, older] as never);
+      mockGetSignedUrl.mockResolvedValue("https://signed.example.com/resume.pdf?sig=abc" as never);
+
+      const result = await getResumes(USER_ID, { limit: 1 });
+
+      expect(mockResume.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 2 }));
+      expect(result.items).toEqual([{ ...newer, fileUrl: "https://signed.example.com/resume.pdf?sig=abc" }]);
+      expect(mockGetSignedUrl).toHaveBeenCalledTimes(1);
+      expect(decodeCursor(result.nextCursor!, "number")).toEqual({ value: 2, id: "resume-v2" });
+    });
+
+    it("cursor(version) 가 있으면 그보다 낮은 version, 같은 version 이면 id 가 작은 행만 조회한다", async () => {
+      mockResume.findMany.mockResolvedValue([] as never);
+
+      await getResumes(USER_ID, { limit: 5, cursor: { value: 2, id: "resume-v2" } });
+
+      expect(mockResume.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: USER_ID,
+          AND: [{ OR: [{ version: { lt: 2 } }, { version: 2, id: { lt: "resume-v2" } }] }],
+        },
+        orderBy: [{ version: "desc" }, { id: "desc" }],
+        take: 6,
+      });
+    });
+
+    it("이력서가 없으면 빈 목록과 nextCursor null 을 반환해야 한다", async () => {
       mockResume.findMany.mockResolvedValue([] as never);
 
       const result = await getResumes(USER_ID);
 
-      expect(result).toEqual([]);
+      expect(result).toEqual({ items: [], nextCursor: null });
       expect(mockGetSignedUrl).not.toHaveBeenCalled();
     });
   });

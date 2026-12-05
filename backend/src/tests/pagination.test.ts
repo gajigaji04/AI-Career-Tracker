@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { decodeCursor, encodeCursor, takeFor, toPage } from "../services/pagination";
-import { LIST_LIMIT_MAX } from "../validations/listQuery";
+import { LIST_LIMIT_MAX, pageListQuerySchema, resumeListQuerySchema } from "../validations/listQuery";
 import { studyListQuerySchema } from "../validations/study.validation";
 import { projectListQuerySchema } from "../validations/project.validation";
 import { applicationListQuerySchema } from "../validations/application.validation";
@@ -91,5 +91,26 @@ describe("목록 쿼리 검증", () => {
     expect(studyListQuerySchema.safeParse({ from: "2026-11-02", to: "2026-11-01" }).success).toBe(false);
     expect(studyListQuerySchema.safeParse({ from: "2026-11-01T00:00:00Z" }).success).toBe(false);
     expect(studyListQuerySchema.safeParse({ to: "2026-13-01" }).success).toBe(false);
+  });
+});
+
+describe("숫자(version) cursor", () => {
+  it("encode → decode(number) 하면 정수 값과 id 가 그대로 돌아온다", () => {
+    expect(decodeCursor(encodeCursor(3, "resume-v3"), "number")).toEqual({ value: 3, id: "resume-v3" });
+  });
+
+  it("종류가 다른 cursor 와 정수가 아닌 값은 거부한다", () => {
+    expect(decodeCursor(encodeCursor(3, "resume-v3"))).toBeNull();
+    expect(decodeCursor(encodeCursor(new Date("2026-12-01T00:00:00.000Z"), "id-1"), "number")).toBeNull();
+    expect(decodeCursor(encodeCursor(1.5, "x"), "number")).toBeNull();
+  });
+
+  it("이력서 목록은 숫자 cursor 만, 시각 정렬 목록은 날짜 cursor 만 받는다", () => {
+    const numberCursor = encodeCursor(2, "resume-v2");
+    expect(resumeListQuerySchema.parse({ cursor: numberCursor }).cursor).toEqual({ value: 2, id: "resume-v2" });
+    expect(pageListQuerySchema.safeParse({ cursor: numberCursor }).success).toBe(false);
+
+    const dateCursor = encodeCursor(new Date("2026-12-01T00:00:00.000Z"), "id-1");
+    expect(resumeListQuerySchema.safeParse({ cursor: dateCursor }).success).toBe(false);
   });
 });

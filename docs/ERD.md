@@ -195,7 +195,7 @@
 | createdAt | DateTime | 요청 시각 (2분 넘게 PENDING 이면 실패로 정리) |
 | completedAt | DateTime? | 완료·실패 시각 |
 
-인덱스: `(resumeId, createdAt)`, `(jobPostingId)`
+인덱스: `(resumeId, createdAt, id)` (목록: 분석 기록 최신순 cursor 페이지네이션), `(jobPostingId)`
 
 ---
 

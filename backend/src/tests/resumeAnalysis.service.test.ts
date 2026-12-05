@@ -1,3 +1,4 @@
+import { decodeCursor } from "../services/pagination";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const { mockCreate, mockS3Send, mockExtract, usage, tx } = vi.hoisted(() => {
@@ -283,21 +284,37 @@ describe("ResumeAnalysisService", () => {
   });
 
   describe("getResumeAnalyses()", () => {
-    it("오래된 PENDING 을 정리한 뒤 본인 이력서의 분석 기록을 최신순 10건, 기준 공고와 함께 반환한다", async () => {
+    it("오래된 PENDING 을 정리한 뒤 본인 이력서의 분석 기록을 최신순 → id 순, 기준 공고와 함께 반환한다", async () => {
       mockResume.findFirst.mockResolvedValue(fakeResume as never);
       mockAnalysis.updateMany.mockResolvedValue({ count: 1 } as never);
       mockAnalysis.findMany.mockResolvedValue([{ id: ANALYSIS_ID }] as never);
 
-      await expect(getResumeAnalyses(USER_ID, RESUME_ID)).resolves.toEqual([{ id: ANALYSIS_ID }]);
+      await expect(getResumeAnalyses(USER_ID, RESUME_ID)).resolves.toEqual({
+        items: [{ id: ANALYSIS_ID }],
+        nextCursor: null,
+      });
       expect(mockAnalysis.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: expect.objectContaining({ resumeId: RESUME_ID, status: "PENDING" }) }),
       );
       expect(mockAnalysis.findMany).toHaveBeenCalledWith({
-        where: { resumeId: RESUME_ID, userId: USER_ID },
-        orderBy: { createdAt: "desc" },
-        take: 10,
+        where: { resumeId: RESUME_ID, userId: USER_ID, AND: [] },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         include: { jobPosting: { select: { id: true, companyName: true, position: true } } },
       });
+    });
+
+    it("limit 보다 한 개 더 있으면 limit 개만 주고 마지막 항목 기준 nextCursor 를 준다", async () => {
+      mockResume.findFirst.mockResolvedValue(fakeResume as never);
+      mockAnalysis.updateMany.mockResolvedValue({ count: 0 } as never);
+      const newer = { id: "analysis-2", createdAt: new Date("2026-12-02T00:00:00.000Z") };
+      const older = { id: "analysis-1", createdAt: new Date("2026-12-01T00:00:00.000Z") };
+      mockAnalysis.findMany.mockResolvedValue([newer, older] as never);
+
+      const result = await getResumeAnalyses(USER_ID, RESUME_ID, { limit: 1 });
+
+      expect(mockAnalysis.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 2 }));
+      expect(result.items).toEqual([newer]);
+      expect(decodeCursor(result.nextCursor!)).toEqual({ value: newer.createdAt, id: "analysis-2" });
     });
 
     it("남의 이력서면 404 이고 조회하지 않는다", async () => {

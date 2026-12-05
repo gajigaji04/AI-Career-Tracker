@@ -1,17 +1,14 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getResumes, uploadResume, deleteResume, getResumeAnalyses, analyzeResume } from "../api/resume";
 import { getErrorMessage } from "../api/queryClient";
 import { useToast } from "../components/common/Toast";
 import { AI_USAGE_QUERY_KEY } from "./useAI";
+import { useCursorList } from "./useCursorList";
 
 const analysesKey = (resumeId: string) => ["resume-analyses", resumeId] as const;
 
-export const useResumes = () => {
-  return useQuery({
-    queryKey: ["resumes"],
-    queryFn: getResumes,
-  });
-};
+/** 이력서 목록 (version 내림차순, "더 보기" 페이지네이션). 업로드·삭제는 ["resumes"] 를 무효화한다 */
+export const useResumes = () => useCursorList(["resumes"], getResumes, {});
 
 export const useUploadResume = () => {
   const queryClient = useQueryClient();
@@ -46,14 +43,11 @@ export const useDeleteResume = () => {
   });
 };
 
-/** 이력서의 AI 분석 기록 (최신순 10건) */
-export const useResumeAnalyses = (resumeId: string | undefined) => {
-  return useQuery({
-    queryKey: analysesKey(resumeId ?? ""),
-    queryFn: () => getResumeAnalyses(resumeId!),
+/** 이력서의 AI 분석 기록 (최신순, "더 보기" 페이지네이션) */
+export const useResumeAnalyses = (resumeId: string | undefined) =>
+  useCursorList(analysesKey(resumeId ?? ""), (query) => getResumeAnalyses(resumeId!, query), {}, {
     enabled: !!resumeId,
   });
-};
 
 export const useAnalyzeResume = () => {
   const queryClient = useQueryClient();

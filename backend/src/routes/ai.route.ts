@@ -156,9 +156,21 @@ router.post(
  *         required: true
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: 이전 응답의 nextCursor. 생략하면 첫 페이지
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *         description: 한 번에 받을 개수. 생략하면 전체 목록 (nextCursor 는 null)
  *     responses:
  *       200:
- *         description: 생성 이력 목록
+ *         description: 생성 이력 목록 (data) 과 다음 페이지 cursor (nextCursor)
  *       401:
  *         description: 인증 필요
  *       404:

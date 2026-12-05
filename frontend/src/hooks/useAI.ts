@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { generateCoverLetter, generateInterviewQuestions, getAiAnalyses, getAiUsage } from "../api/ai";
 import { getErrorMessage } from "../api/queryClient";
 import { useToast } from "../components/common/Toast";
+import { useCursorList } from "./useCursorList";
 
 /** 기능별 사용량 조회 키. 생성 요청이 끝나면(성공·실패 모두) 다시 받는다 */
 export const AI_USAGE_QUERY_KEY = ["ai-usage"] as const;
@@ -13,13 +14,11 @@ export const useAiUsage = () => {
   });
 };
 
-export const useAiAnalyses = (applicationId: string) => {
-  return useQuery({
-    queryKey: ["ai-analyses", applicationId],
-    queryFn: () => getAiAnalyses(applicationId),
+/** 지원 내역의 AI 생성 기록 ("더 보기" 페이지네이션). 생성 성공 시 ["ai-analyses", id] 를 무효화한다 */
+export const useAiAnalyses = (applicationId: string) =>
+  useCursorList(["ai-analyses", applicationId], (query) => getAiAnalyses(applicationId, query), {}, {
     enabled: !!applicationId,
   });
-};
 
 export const useGenerateCoverLetter = () => {
   const queryClient = useQueryClient();

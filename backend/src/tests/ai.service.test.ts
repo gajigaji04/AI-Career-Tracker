@@ -1,3 +1,4 @@
+import { decodeCursor } from "../services/pagination";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { mockCreate, usage, tx } = vi.hoisted(() => {
@@ -316,25 +317,54 @@ describe("AiService", () => {
 
   // ── getAiAnalyses() ────────────────────────────────────────────────────────
   describe("getAiAnalyses()", () => {
-    it("해당 지원 내역의 AI 분석 결과를 최신순으로 반환해야 한다", async () => {
-      const fakeList = [fakeAiAnalysis];
-      mockAiAnalysis.findMany.mockResolvedValue(fakeList as never);
+    const rowNew = { id: "analysis-2", createdAt: new Date("2026-12-02T00:00:00.000Z") };
+    const rowOld = { id: "analysis-1", createdAt: new Date("2026-12-01T00:00:00.000Z") };
+
+    it("limit 이 없으면 전체를 최신순 → id 순으로 조회하고 nextCursor 는 null", async () => {
+      mockAiAnalysis.findMany.mockResolvedValue([rowNew, rowOld] as never);
 
       const result = await getAiAnalyses(USER_ID, APPLICATION_ID);
 
-      expect(result).toEqual(fakeList);
+      expect(result).toEqual({ items: [rowNew, rowOld], nextCursor: null });
       expect(mockAiAnalysis.findMany).toHaveBeenCalledWith({
-        where: { userId: USER_ID, applicationId: APPLICATION_ID },
-        orderBy: { createdAt: "desc" },
+        where: { userId: USER_ID, applicationId: APPLICATION_ID, AND: [] },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       });
     });
 
-    it("분석 결과가 없으면 빈 배열을 반환해야 한다", async () => {
+    it("limit 보다 한 개 더 있으면 limit 개만 주고, 마지막 항목 기준 nextCursor 를 준다", async () => {
+      mockAiAnalysis.findMany.mockResolvedValue([rowNew, rowOld] as never);
+
+      const result = await getAiAnalyses(USER_ID, APPLICATION_ID, { limit: 1 });
+
+      expect(mockAiAnalysis.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 2 }));
+      expect(result.items).toEqual([rowNew]);
+      expect(decodeCursor(result.nextCursor!)).toEqual({ value: rowNew.createdAt, id: "analysis-2" });
+    });
+
+    it("cursor 가 있으면 그 시각 이전, 같은 시각이면 id 가 작은 행만 조회한다", async () => {
+      mockAiAnalysis.findMany.mockResolvedValue([] as never);
+      const cursor = { value: rowNew.createdAt, id: "analysis-2" };
+
+      await getAiAnalyses(USER_ID, APPLICATION_ID, { limit: 5, cursor });
+
+      expect(mockAiAnalysis.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: USER_ID,
+          applicationId: APPLICATION_ID,
+          AND: [{ OR: [{ createdAt: { lt: rowNew.createdAt } }, { createdAt: rowNew.createdAt, id: { lt: "analysis-2" } }] }],
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 6,
+      });
+    });
+
+    it("분석 결과가 없으면 빈 목록과 nextCursor null 을 반환해야 한다", async () => {
       mockAiAnalysis.findMany.mockResolvedValue([] as never);
 
       const result = await getAiAnalyses(USER_ID, APPLICATION_ID);
 
-      expect(result).toEqual([]);
+      expect(result).toEqual({ items: [], nextCursor: null });
     });
   });
 

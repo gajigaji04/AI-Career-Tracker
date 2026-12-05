@@ -1,10 +1,12 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useResumes, useUploadResume, useDeleteResume } from "../hooks/useResume";
+import { flattenPages } from "../hooks/useCursorList";
 import Badge from "../components/common/Badge";
 import Button from "../components/common/Button";
 import Card from "../components/common/Card";
 import ConfirmDialog from "../components/common/ConfirmDialog";
 import EmptyState from "../components/common/EmptyState";
+import LoadMore from "../components/common/LoadMore";
 import Icon from "../components/common/Icon";
 import PageHeader from "../components/common/PageHeader";
 import PageState from "../components/common/PageState";
@@ -16,14 +18,14 @@ import { formatDateLabel, toDateKey } from "../utils/date";
 import styles from "./ResumePage.module.css";
 
 export default function ResumePage() {
-  const { data, isLoading, isError, refetch } = useResumes();
+  const list = useResumes();
   const uploadResume = useUploadResume();
   const deleteResume = useDeleteResume();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [deletingResume, setDeletingResume] = useState<Resume | null>(null);
 
-  const resumes: Resume[] = data?.data ?? [];
+  const resumes: Resume[] = useMemo(() => flattenPages(list.data), [list.data]);
   const latestVersion = resumes.reduce((max, r) => Math.max(max, r.version), 0);
 
   const handleFile = (file: File | undefined) => {
@@ -99,10 +101,16 @@ export default function ResumePage() {
         />
       </div>
 
-      <PageState isLoading={isLoading} isError={isError} onRetry={() => void refetch()}>
+      <PageState
+        isLoading={list.isLoading}
+        isError={list.isError && !list.isFetchNextPageError}
+        onRetry={() => void list.refetch()}
+      >
         <Card
           title="업로드한 이력서"
-          description={resumes.length > 0 ? `총 ${resumes.length}개 버전` : undefined}
+          description={
+            resumes.length > 0 ? `총 ${resumes.length}개 버전${list.hasNextPage ? " 이상" : ""}` : undefined
+          }
           padding="none"
         >
           {resumes.length === 0 ? (
@@ -171,6 +179,12 @@ export default function ResumePage() {
               </tbody>
             </Table>
           )}
+          <LoadMore
+            hasNextPage={list.hasNextPage}
+            isFetchingNextPage={list.isFetchingNextPage}
+            isError={list.isFetchNextPageError}
+            onLoadMore={() => void list.fetchNextPage()}
+          />
         </Card>
 
         {resumes.length > 0 && <ResumeAnalysisPanel resumes={resumes} />}
