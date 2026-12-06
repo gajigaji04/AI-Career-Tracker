@@ -65,6 +65,19 @@ describe("requestPasswordReset() 메일 발송 분기", () => {
     expect(mocks.info).not.toHaveBeenCalled();
   });
 
+  it("샌드박스 발신 주소로 발송이 실패하면 원인 안내를 로그에 남긴다", async () => {
+    process.env.NODE_ENV = "production";
+    delete process.env.RESEND_FROM_EMAIL;
+    mocks.send.mockResolvedValue({ error: { message: "forbidden" } });
+
+    await requestPasswordReset(USER.email);
+
+    expect(mocks.error).toHaveBeenCalledWith(
+      expect.objectContaining({ sandbox: true }),
+      expect.stringContaining("onboarding@resend.dev"),
+    );
+  });
+
   it("가입하지 않은 이메일이면 개발 모드에서도 아무것도 하지 않는다", async () => {
     process.env.NODE_ENV = "development";
     mocks.findUnique.mockResolvedValue(null);

@@ -5,6 +5,7 @@ import "dotenv/config";
 import app from "./app";
 import { logger } from "./config/logger";
 import { prisma } from "./prisma/prisma";
+import { SANDBOX_SENDER_HINT, getMailFrom, isSandboxSender } from "./config/mail";
 
 const port = Number(process.env.PORT) || 3000;
 // docker stop 은 SIGTERM 후 10초 뒤 SIGKILL — 그 전에 스스로 종료되도록 여유를 둔다
@@ -12,6 +13,10 @@ const SHUTDOWN_TIMEOUT_MS = 8_000;
 
 const server = app.listen(port, () => {
   logger.info(`server start http://localhost:${port}`);
+  // 운영에서 샌드박스 발신 주소를 쓰면 비밀번호 재설정 메일이 실사용자에게 가지 않으므로 시작 시 경고한다
+  if (process.env.NODE_ENV === "production" && isSandboxSender(getMailFrom())) {
+    logger.warn(SANDBOX_SENDER_HINT);
+  }
 });
 
 let shuttingDown = false;

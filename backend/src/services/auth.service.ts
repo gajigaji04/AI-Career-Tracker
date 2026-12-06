@@ -5,6 +5,7 @@ import { Resend } from "resend";
 import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import { logger } from "../config/logger";
+import { SANDBOX_SENDER_HINT, getMailFrom, isSandboxSender } from "../config/mail";
 import { sendSms } from "./sms.service";
 import { removeResumeFiles } from "./resume.service";
 import { Prisma } from "@prisma/client";
@@ -175,15 +176,22 @@ export const requestPasswordReset = async (email: string) => {
     return;
   }
 
+  const from = getMailFrom();
   const { error } = await getResendClient().emails.send({
-    from: process.env.RESEND_FROM_EMAIL ?? "CareerHub <onboarding@resend.dev>",
+    from,
     to: email,
     subject: "[CareerHub] 비밀번호 재설정 안내",
     html: `<p>아래 링크를 눌러 비밀번호를 재설정해주세요. 이 링크는 1시간 동안 유효합니다.</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>본인이 요청하지 않았다면 이 메일을 무시하셔도 됩니다.</p>`,
   });
 
   // 이메일 발송 실패해도 사용자에겐 항상 동일하게 응답 (열거 공격 방지) — 서버 로그로만 확인
-  if (error) logger.error({ err: error }, "password reset email failed to send");
+  if (error) {
+    const sandbox = isSandboxSender(from);
+    logger.error(
+      { err: error, sandbox },
+      sandbox ? `password reset email failed to send. ${SANDBOX_SENDER_HINT}` : "password reset email failed to send",
+    );
+  }
 };
 
 export const resetPassword = async (token: string, newPassword: string) => {
