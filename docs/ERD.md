@@ -241,7 +241,7 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 | --- | --- | --- |
 | id | String (PK) | 기록 ID |
 | userId | String (FK → User, **ON DELETE CASCADE**) | 요청한 사용자 |
-| feature | Enum | COVER_LETTER, INTERVIEW_QUESTIONS, JOB_FIT, RESUME_ANALYSIS |
+| feature | Enum | COVER_LETTER, INTERVIEW_QUESTIONS, JOB_FIT, RESUME_ANALYSIS, MOCK_INTERVIEW |
 | status | Enum | PENDING, SUCCEEDED, FAILED (실패도 횟수에 포함, 10분 넘은 PENDING 은 집계 제외·상태는 그대로) |
 | promptTokens | Int? | 성공 응답의 입력 토큰 수 (응답에 없으면 null) |
 | completionTokens | Int? | 성공 응답의 출력 토큰 수 (응답에 없으면 null) |
@@ -251,6 +251,36 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 인덱스: `(userId, feature, createdAt)`
 
 ---
+
+## MockInterviewSession
+
+모의 면접 세션. 질문·답변·피드백은 턴(`MockInterviewTurn`)에 쌓습니다. 사용자·지원 내역 삭제 시 함께 삭제됩니다 (CASCADE).
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 세션 ID |
+| status | Enum | IN_PROGRESS, COMPLETED (마지막 질문에 답하면 COMPLETED) |
+| userId | String (FK → User, **ON DELETE CASCADE**) | 소유자 |
+| applicationId | String (FK → Application, **ON DELETE CASCADE**) | 대상 지원 내역 |
+| createdAt / updatedAt | DateTime | 생성·수정 시각 |
+
+인덱스: `(userId, createdAt, id)`
+
+## MockInterviewTurn
+
+모의 면접의 질문 한 개와 그 답변·피드백. `answer` 는 답변 전에는 null 이고, 답변 저장 시 한 번만 채웁니다 (`answer IS NULL` 조건으로 잠가 중복 제출을 막음).
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 턴 ID |
+| seq | Int | 질문 순번 (1부터) |
+| question | String | 질문 |
+| answer | String? | 지원자 답변 (답변 전 null) |
+| feedback | String? | AI 피드백 |
+| createdAt | DateTime | 생성 시각 |
+| sessionId | String (FK → MockInterviewSession, **ON DELETE CASCADE**) | 세션 |
+
+유일 제약: `(sessionId, seq)`
 
 ## Relationships
 
@@ -266,6 +296,8 @@ User (1)
 ├── Resume (N)           ← (userId, version) unique
 ├── AiUsage (N)          ← 기능별 일일 한도 집계용 (CASCADE)
 ├── ReminderDispatch (N) ← 리마인더 발송 기록 (CASCADE, 유일 제약)
+├── MockInterviewSession (N) ← 모의 면접 세션 (CASCADE)
+│   └── MockInterviewTurn (N) ← 세션 삭제 시 함께 삭제 (CASCADE, (sessionId, seq) 유일)
 └── AiAnalysis (N)
 ```
 

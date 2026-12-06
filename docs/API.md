@@ -163,6 +163,9 @@
 | GET | /ai/analyses/:applicationId | 지원 건별 생성 이력 (최신순 → id 순, `cursor`·`limit` 지원) | |
 | PATCH | /ai/analyses/:id | 편집본 저장 (`editedContent`, 1~10,000자). `null` 이면 편집 취소 (원본 `content` 는 바뀌지 않음). 남의 결과는 404 | |
 | DELETE | /ai/analyses/:id | AI 결과 삭제 (외부 호출 없음, 사용 한도 미차감) | |
+| POST | /ai/mock-interviews | 모의 면접 시작 (`applicationId`). 공고가 연결돼 있으면 공고 본문을 반영해 첫 질문 생성. AI 한도 1회 차감 | |
+| GET | /ai/mock-interviews/:id | 세션 조회 (`turns[]`: 질문·답변·피드백, 순번 `seq` 순). 남의 세션은 404 | |
+| POST | /ai/mock-interviews/:id/answers | 마지막 질문에 답변 (`answer`, 1~3,000자) → 피드백과 다음 질문 생성. 답변 1건당 AI 한도 1회 차감. 5번째 질문에 답하면 세션 `COMPLETED`. 끝난 세션·이미 답한 질문은 409. AI 실패·응답 형식 오류는 502 이고 답변은 저장되지 않아 다시 답할 수 있음 | |
 | GET | /ai/usage | 오늘의 기능별 사용량·남은 횟수 (`features[]`, `limit`, `resetsAt`) | |
 
 - 기능별 하루 10회 한도입니다 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 한도를 넘으면 429 를 돌려주고 AI 를 호출하지 않습니다. 공고 적합도·이력서 분석은 429 때 분석 기록이 FAILED 로 남고 안내 메시지가 `errorMessage` 에 들어갑니다.
