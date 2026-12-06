@@ -31,7 +31,7 @@
 
 .title {
   margin: 0 0 var(--space-5);
-  font-size: var(--text-display-lg);
+  font-size: var(--text-display-xl);
   font-weight: var(--weight-bold);
   line-height: 1.2;
   letter-spacing: -0.03em;
@@ -44,7 +44,7 @@
 
 .subtitle {
   margin: 0 0 var(--space-8);
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   line-height: 1.7;
   color: var(--color-text-muted);
 }

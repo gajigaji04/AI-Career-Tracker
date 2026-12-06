@@ -96,6 +96,7 @@
   --text-3xl: 28px;
   --text-4xl: 36px;
   /* 랜딩 히어로 제목 전용 (데스크톱 → 태블릿 → 모바일) */
+  --text-display-xl: 56px;
   --text-display-lg: 48px;
   --text-display-md: 40px;
   --text-display-sm: 32px;
