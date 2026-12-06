@@ -4,11 +4,6 @@ import styles from "./FeatureSection.module.css";
 
 const FEATURES = [
   {
-    icon: "sparkles" as IconName,
-    title: "AI 분석",
-    description: "지원 내역과 프로젝트를 바탕으로 자기소개서 초안과 예상 면접 질문을 생성합니다.",
-  },
-  {
     icon: "book" as IconName,
     title: "학습 기록 관리",
     description: "매일의 학습 내용과 시간을 기록하고, 카테고리별로 성장 과정을 돌아볼 수 있습니다.",
