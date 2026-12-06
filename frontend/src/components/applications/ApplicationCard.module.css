@@ -17,6 +17,41 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* 드래그로 옮길 수 있다는 표시 (드래그앤드롭은 보조 수단이고 메뉴가 기본 경로) */
+.card[draggable='true'] {
+  cursor: grab;
+}
+
+/* 단계 이동 메뉴: 현재 단계를 뺀 나머지 단계 목록 */
+.moveMenu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  border-top: 1px dashed var(--color-border);
+}
+
+.moveItem {
+  width: 100%;
+  padding: var(--space-1-5) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.moveItem:hover,
+.moveItem:focus-visible {
+  background: var(--color-surface-muted);
+  color: var(--color-text-strong);
+}
+
 .body {
   display: flex;
   flex-direction: column;

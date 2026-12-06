@@ -29,6 +29,7 @@ const profileSchema = z
     experienceLevel: z.string(),
     yearsOfExperience: z.string().trim(),
     interestedStack: z.array(z.string()).max(PROFILE_STACK_MAX),
+    reminderEnabled: z.boolean(),
   })
   .superRefine((values, ctx) => {
     if (!YEARS_INPUT_LEVELS.includes(values.experienceLevel as ExperienceLevel) || !values.yearsOfExperience) return;
@@ -51,6 +52,7 @@ const toFormValues = (me: Me): ProfileFormValues => ({
   experienceLevel: me.experienceLevel ?? "",
   yearsOfExperience: me.yearsOfExperience != null ? String(me.yearsOfExperience) : "",
   interestedStack: me.interestedStack,
+  reminderEnabled: me.reminderEnabled,
 });
 
 /** 폼 값 → PATCH /auth/me 요청. 비운 선택 항목은 null 로 보내 지운다 */
@@ -66,6 +68,7 @@ const toRequest = (values: ProfileFormValues): UpdateProfileInput => {
     // 연차 입력칸이 없는 경력 수준으로 바꾸면 저장된 연차도 지운다
     yearsOfExperience: hasYears ? Number(values.yearsOfExperience) : null,
     interestedStack: values.interestedStack,
+    reminderEnabled: values.reminderEnabled,
   };
 };
 
@@ -89,6 +92,7 @@ export default function ProfilePage() {
       experienceLevel: "",
       yearsOfExperience: "",
       interestedStack: [],
+      reminderEnabled: false,
     },
   });
 
@@ -202,6 +206,17 @@ export default function ProfilePage() {
                     )}
                   />
                 </div>
+              </Card>
+
+              <Card
+                title="알림"
+                description="켜면 지원 마감일·면접 하루 전에 알림을 받도록 설정합니다. 기본은 꺼짐입니다."
+              >
+                <label className={styles.checkRow}>
+                  <input type="checkbox" className={styles.checkbox} {...register("reminderEnabled")} />
+                  <span>마감일·면접 D-1 리마인더 받기</span>
+                </label>
+                <p className={styles.hint}>메일 발송 기능은 아직 준비 중이라 지금은 발송되지 않습니다.</p>
               </Card>
 
               <div className={styles.actions}>

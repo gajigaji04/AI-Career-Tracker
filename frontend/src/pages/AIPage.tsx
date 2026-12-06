@@ -1,19 +1,28 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useApplication } from "../hooks/useApplication";
-import { useAiAnalyses, useGenerateCoverLetter, useGenerateInterviewQuestions } from "../hooks/useAI";
+import {
+  useAiAnalyses,
+  useDeleteAiAnalysis,
+  useGenerateCoverLetter,
+  useGenerateInterviewQuestions,
+  useUpdateAiAnalysis,
+} from "../hooks/useAI";
 import { flattenPages } from "../hooks/useCursorList";
 import AiUsageNote from "../components/ai/AiUsageNote";
 import Badge from "../components/common/Badge";
 import Button from "../components/common/Button";
 import Card from "../components/common/Card";
+import ConfirmDialog from "../components/common/ConfirmDialog";
 import EmptyState from "../components/common/EmptyState";
 import LoadMore from "../components/common/LoadMore";
 import Icon from "../components/common/Icon";
+import Modal from "../components/common/Modal";
 import type { IconName } from "../components/common/Icon";
 import PageHeader from "../components/common/PageHeader";
 import PageState from "../components/common/PageState";
 import Select from "../components/common/Select";
+import Textarea from "../components/common/Textarea";
 import Spinner from "../components/common/Spinner";
 import { useToast } from "../components/common/Toast";
 import { formatDate } from "../constants/application";
@@ -38,9 +47,16 @@ export default function AIPage() {
   const { data: appData, isLoading: isLoadingApps, isError: isAppsError, refetch } = useApplication();
   const [selectedAppId, setSelectedAppId] = useState("");
   const [activeResult, setActiveResult] = useState<AiAnalysis | null>(null);
+  // 결과 본문: 편집본을 기본으로 보고, "원본" 으로 바꾸면 AI 원본을 본다
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [isDeleting, setIsDeleting] = useState(false);
   const { showToast } = useToast();
 
   const history = useAiAnalyses(selectedAppId);
+  const updateAnalysis = useUpdateAiAnalysis(selectedAppId);
+  const deleteAnalysis = useDeleteAiAnalysis(selectedAppId);
   const generateCoverLetter = useGenerateCoverLetter();
   const generateInterviewQuestions = useGenerateInterviewQuestions();
 
@@ -65,6 +81,41 @@ export default function AIPage() {
     mutation.mutate(selectedAppId, {
       onSuccess: (res) => setActiveResult(res.data),
     });
+  };
+
+  const textOf = (item: AiAnalysis) => (showOriginal ? item.content : item.editedContent ?? item.content);
+
+  const openEditor = () => {
+    if (!activeResult) return;
+    setDraft(textOf(activeResult));
+    setIsEditing(true);
+  };
+
+  const saveEdit = () => {
+    if (!activeResult || draft.trim() === "") return;
+    updateAnalysis.mutate(
+      { id: activeResult.id, editedContent: draft },
+      {
+        onSuccess: (res) => {
+          setActiveResult(res.data);
+          setShowOriginal(false);
+          setIsEditing(false);
+        },
+      },
+    );
+  };
+
+  const revertEdit = () => {
+    if (!activeResult) return;
+    updateAnalysis.mutate(
+      { id: activeResult.id, editedContent: null },
+      {
+        onSuccess: (res) => {
+          setActiveResult(res.data);
+          setShowOriginal(false);
+        },
+      },
+    );
   };
 
   const copyToClipboard = (text: string) => {
@@ -103,17 +154,41 @@ export default function AIPage() {
               : formatDate(activeResult.createdAt)
           }
           action={
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="copy"
-              onClick={() => copyToClipboard(activeResult.content)}
-            >
-              복사
-            </Button>
+            <div className={styles.resultActions}>
+              <Button variant="secondary" size="sm" icon="copy" onClick={() => copyToClipboard(textOf(activeResult))}>
+                복사
+              </Button>
+              <Button variant="ghost" size="sm" icon="edit" onClick={openEditor}>
+                편집
+              </Button>
+              {activeResult.editedContent && (
+                <Button variant="ghost" size="sm" onClick={revertEdit} loading={updateAnalysis.isPending}>
+                  편집 취소
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="trash"
+                className={styles.deleteBtn}
+                onClick={() => setIsDeleting(true)}
+              >
+                삭제
+              </Button>
+            </div>
           }
         >
-          <p className={styles.resultContent}>{activeResult.content}</p>
+          {activeResult.editedContent && (
+            <div className={styles.segment} role="group" aria-label="표시할 본문">
+              <button type="button" aria-pressed={!showOriginal} onClick={() => setShowOriginal(false)}>
+                편집본
+              </button>
+              <button type="button" aria-pressed={showOriginal} onClick={() => setShowOriginal(true)}>
+                원본
+              </button>
+            </div>
+          )}
+          <p className={styles.resultContent}>{textOf(activeResult)}</p>
           <p className={styles.disclaimer}>
             <Icon name="info" size={14} />
             AI가 만든 초안입니다. 사실과 다른 내용이 없는지 확인한 뒤 내 경험에 맞게 다듬어 사용하세요.
@@ -184,6 +259,9 @@ export default function AIPage() {
                     </span>
                   </div>
                 )}
+                {selectedApp?.jobPostingId && (
+                  <p className={styles.postingNote}>연결된 공고 본문을 반영해 생성합니다.</p>
+                )}
               </Card>
 
               <Card title="2. 생성하기">
@@ -244,7 +322,10 @@ export default function AIPage() {
                               activeResult?.id === item.id ? styles.historyActive : ""
                             }`}
                             aria-current={activeResult?.id === item.id ? "true" : undefined}
-                            onClick={() => setActiveResult(item)}
+                            onClick={() => {
+                              setActiveResult(item);
+                              setShowOriginal(false);
+                            }}
                           >
                             <span className={styles.historyMeta}>
                               <Icon name={TYPE_META[item.type].icon} size={14} />
@@ -252,8 +333,9 @@ export default function AIPage() {
                               <span className={`${styles.historyDate} num`}>
                                 {formatDate(item.createdAt)}
                               </span>
+                              {item.editedContent && <span className={styles.editedTag}>편집됨</span>}
                             </span>
-                            <span className={styles.historyPreview}>{item.content}</span>
+                            <span className={styles.historyPreview}>{item.editedContent ?? item.content}</span>
                           </button>
                         </li>
                       ))}
@@ -276,6 +358,40 @@ export default function AIPage() {
           </div>
         )}
       </PageState>
+
+      <Modal isOpen={isEditing} onClose={() => setIsEditing(false)} title="결과 편집">
+        <Textarea
+          label="편집 내용"
+          rows={14}
+          maxLength={10000}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          hint="AI 원본은 그대로 남고, 여기서 고친 내용은 편집본으로 따로 저장됩니다."
+        />
+        <div className={styles.modalActions}>
+          <Button variant="secondary" onClick={() => setIsEditing(false)}>
+            취소
+          </Button>
+          <Button onClick={saveEdit} loading={updateAnalysis.isPending} disabled={draft.trim() === ""}>
+            저장
+          </Button>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={isDeleting}
+        title="AI 결과 삭제"
+        message="이 생성 기록을 삭제할까요? 삭제한 기록은 되돌릴 수 없습니다. 오늘 사용 횟수는 줄지 않습니다."
+        loading={deleteAnalysis.isPending}
+        onClose={() => setIsDeleting(false)}
+        onConfirm={() => {
+          if (!activeResult) return;
+          deleteAnalysis.mutate(activeResult.id, {
+            onSuccess: () => setActiveResult(null),
+            onSettled: () => setIsDeleting(false),
+          });
+        }}
+      />
     </div>
   );
 }

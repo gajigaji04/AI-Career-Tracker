@@ -15,6 +15,9 @@ vi.mock("../prisma/prisma", () => ({
     },
     aiAnalysis: {
       deleteMany: vi.fn(),
+      findFirst: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
     },
     aiUsage: {
       groupBy: vi.fn(),
@@ -25,6 +28,8 @@ vi.mock("../prisma/prisma", () => ({
     study: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
+      count: vi.fn(),
+      groupBy: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
       deleteMany: vi.fn(),
@@ -62,6 +67,7 @@ vi.mock("../prisma/prisma", () => ({
     project: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
+      count: vi.fn(),
       update: vi.fn(),
       deleteMany: vi.fn(),
     },
@@ -351,6 +357,104 @@ describe("GET /auth/me — 인증 미들웨어", () => {
     const meRes = await agent.get("/auth/me");
     expect(meRes.status).toBe(200);
     expect(meRes.body.data.email).toBe(fakeUser.email);
+  });
+});
+
+describe("PATCH /auth/me — 리마인더 수신 설정", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+  });
+
+  it("reminderEnabled 만 보내면 그 값만 저장한다 (기본 꺼짐, opt-in)", async () => {
+    mockUser.update.mockResolvedValue({ ...fakeUser, reminderEnabled: true } as never);
+
+    const res = await request(app).patch("/auth/me").set("Cookie", auth()).send({ reminderEnabled: true });
+
+    expect(res.status).toBe(200);
+    expect(mockUser.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { reminderEnabled: true } }),
+    );
+  });
+
+  it("boolean 이 아니면 400 이고 저장하지 않는다", async () => {
+    const res = await request(app).patch("/auth/me").set("Cookie", auth()).send({ reminderEnabled: "yes" });
+
+    expect(res.status).toBe(400);
+    expect(mockUser.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("AI 결과 편집·삭제 라우트 (B4)", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const mockAi = () => vi.mocked(prisma.aiAnalysis);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+  });
+
+  it("PATCH /ai/analyses/:id 는 편집본을 저장한다", async () => {
+    mockAi().findFirst.mockResolvedValue({ id: "an-1", userId: fakeUser.id } as never);
+    mockAi().update.mockResolvedValue({ id: "an-1", content: "원본", editedContent: "고친 글" } as never);
+
+    const res = await request(app)
+      .patch("/ai/analyses/an-1")
+      .set("Cookie", auth())
+      .send({ editedContent: "고친 글" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.editedContent).toBe("고친 글");
+    expect(mockAi().update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "an-1" } }));
+  });
+
+  it.each([
+    ["빈 문자열", { editedContent: "   " }],
+    ["허용되지 않은 필드(content 변경 시도)", { editedContent: "고침", content: "원본 바꾸기" }],
+    ["문자열도 null 도 아님", { editedContent: 123 }],
+  ])("PATCH 는 %s 이면 400 이고 저장하지 않는다", async (_name, body) => {
+    const res = await request(app).patch("/ai/analyses/an-1").set("Cookie", auth()).send(body);
+
+    expect(res.status).toBe(400);
+    expect(mockAi().update).not.toHaveBeenCalled();
+  });
+
+  it("PATCH 로 남의(없는) 결과를 고치면 404", async () => {
+    mockAi().findFirst.mockResolvedValue(null);
+
+    const res = await request(app)
+      .patch("/ai/analyses/other")
+      .set("Cookie", auth())
+      .send({ editedContent: "고침" });
+
+    expect(res.status).toBe(404);
+    expect(mockAi().update).not.toHaveBeenCalled();
+  });
+
+  it("DELETE /ai/analyses/:id 는 본인 결과를 지우고, 없으면 404", async () => {
+    mockAi().findFirst.mockResolvedValueOnce({ id: "an-1", userId: fakeUser.id } as never);
+    mockAi().delete.mockResolvedValue({ id: "an-1" } as never);
+
+    const ok = await request(app).delete("/ai/analyses/an-1").set("Cookie", auth());
+    expect(ok.status).toBe(200);
+    expect(mockAi().delete).toHaveBeenCalledWith({ where: { id: "an-1" } });
+
+    mockAi().findFirst.mockResolvedValueOnce(null);
+    const missing = await request(app).delete("/ai/analyses/other").set("Cookie", auth());
+    expect(missing.status).toBe(404);
+  });
+
+  it("편집·삭제는 인증이 없으면 401", async () => {
+    const patch = await request(app).patch("/ai/analyses/an-1").send({ editedContent: "x" });
+    const del = await request(app).delete("/ai/analyses/an-1");
+    expect(patch.status).toBe(401);
+    expect(del.status).toBe(401);
   });
 });
 
@@ -1371,6 +1475,31 @@ describe("목록 API — 페이지네이션·검색·필터 (#89)", () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({ APPLIED: 0, DOCUMENT_PASS: 0, INTERVIEW: 0, FINAL_PASS: 0, REJECTED: 2 });
     expect(mockApplication.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("GET /dashboard 는 개수·주간 학습·퍼널을 함께 반환하고 목록 API 를 부르지 않는다", async () => {
+    vi.mocked(prisma.study.count).mockResolvedValue(3);
+    vi.mocked(prisma.project.count).mockResolvedValue(1);
+    vi.mocked(prisma.study.groupBy).mockResolvedValue([
+      { studyDate: new Date("2026-12-06"), _sum: { studyTime: 50 } },
+    ] as never);
+    vi.mocked(prisma.application.groupBy).mockResolvedValue([
+      { status: "INTERVIEW", _count: { _all: 2 } },
+      { status: "APPLIED", _count: { _all: 1 } },
+    ] as never);
+
+    const res = await request(app).get("/dashboard").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      studies: 3,
+      projects: 1,
+      applications: 3,
+      funnel: { applied: 3, documentPass: 2, interview: 2, finalPass: 0, rejected: 0 },
+    });
+    expect(res.body.data.weeklyStudy.days).toHaveLength(7);
+    expect(mockStudy.findMany).not.toHaveBeenCalled();
+    expect(mockApplication.findMany).not.toHaveBeenCalled();
   });
 
   it("목록 API 는 인증이 없으면 401", async () => {

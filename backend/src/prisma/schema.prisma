@@ -43,6 +43,9 @@ model User {
 
   tokenVersion Int @default(0)
 
+  // 마감일·면접 D-1 리마인더 수신 여부 (opt-in, 기본 꺼짐)
+  reminderEnabled Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -55,6 +58,7 @@ model User {
   jobFitAnalyses JobFitAnalysis[]
   resumeAnalyses ResumeAnalysis[]
   aiUsages     AiUsage[]
+  reminderDispatches ReminderDispatch[]
 }
 
 model Study {
@@ -87,10 +91,17 @@ enum AiAnalysisType {
 model AiAnalysis {
   id            String         @id @default(uuid())
   type          AiAnalysisType
+  // AI 가 만든 원본. 편집해도 바꾸지 않는다
   content       String
+  // 사용자가 편집한 본문 (없으면 null → 원본을 보여준다). 원본과 분리해 둔다
+  editedContent String?
+  editedAt      DateTime?
   applicationId String
   // 지원 내역 삭제 시 해당 지원에 대한 AI 분석도 함께 삭제
   application   Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  // 생성할 때 공고 본문을 반영했다면 그 공고 (공고 삭제 시 연결만 해제)
+  jobPostingId  String?
+  jobPosting    JobPosting?    @relation(fields: [jobPostingId], references: [id], onDelete: SetNull)
   userId        String
   user          User           @relation(fields: [userId], references: [id])
   createdAt     DateTime       @default(now())
@@ -271,6 +282,7 @@ model JobPosting {
   applications Application[]
   fitAnalyses  JobFitAnalysis[]
   resumeAnalyses ResumeAnalysis[]
+  aiAnalyses   AiAnalysis[]
 
   @@index([userId, createdAt])
   @@index([userId, deadlineAt])
@@ -337,4 +349,27 @@ model AiUsage {
 
   // 한도 집계: 사용자 + 기능 + 기간 (한국 시간 하루 구간)
   @@index([userId, feature, createdAt])
+}
+
+enum ReminderKind {
+  DEADLINE
+  INTERVIEW
+}
+
+// 리마인더 발송 기록. (사용자, 종류, 대상, 일시) 유일 제약으로 같은 일정은 한 번만 보낸다
+model ReminderDispatch {
+  id       String       @id @default(uuid())
+
+  userId   String
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  kind     ReminderKind
+  // 지원 내역 id (DEADLINE) 또는 면접 id (INTERVIEW)
+  targetId String
+  // 발송 대상 일정 시각. 면접 일정을 바꾸면 새 일정으로 보고 다시 보낼 수 있다
+  targetAt DateTime
+
+  sentAt   DateTime     @default(now())
+
+  @@unique([userId, kind, targetId, targetAt])
 }

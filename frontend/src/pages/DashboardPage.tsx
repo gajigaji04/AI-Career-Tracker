@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
 import { useMe } from "../hooks/useMe";
-import { useDashboard } from "../hooks/useDashboard";
-import { useApplication } from "../hooks/useApplication";
+import { useDashboard, useRecentApplications } from "../hooks/useDashboard";
+import { useApplicationStatusCounts } from "../hooks/useApplication";
 import StatCard from "../components/dashboard/StatCard";
 import ApplicationChart from "../components/dashboard/ApplicationChart";
+import FunnelChart from "../components/dashboard/FunnelChart";
+import WeeklyStudyChart from "../components/dashboard/WeeklyStudyChart";
 import Badge from "../components/common/Badge";
 import Card from "../components/common/Card";
 import EmptyState from "../components/common/EmptyState";
@@ -16,27 +18,29 @@ import {
   IN_PROGRESS_STATUSES,
   formatDate,
 } from "../constants/application";
-import type { Application } from "../api/application";
+import type { ApplicationStatus } from "../api/application";
 import styles from "./DashboardPage.module.css";
 
 export default function DashboardPage() {
   const { data: meData } = useMe();
+  // 집계 값은 서버가 센다: 개수·주간 학습·퍼널은 GET /dashboard, 단계별 건수는 status-counts, 최근 지원은 5건만
   const dashboard = useDashboard();
-  const applicationsQuery = useApplication();
+  const statusCountsQuery = useApplicationStatusCounts();
+  const recentQuery = useRecentApplications();
 
   const counts = dashboard.data?.data;
-  const applications: Application[] = applicationsQuery.data?.data ?? [];
+  const statusCounts = statusCountsQuery.data?.data;
+  const recentApplications = recentQuery.data?.data ?? [];
 
-  const countOf = (status: Application["status"]) =>
-    applications.filter((a) => a.status === status).length;
-
+  const countOf = (status: ApplicationStatus) => statusCounts?.[status] ?? 0;
+  const total = counts?.applications ?? 0;
+  const hasApplications = total > 0;
+  const inProgressCount = IN_PROGRESS_STATUSES.reduce((sum, status) => sum + countOf(status), 0);
   const chartData = APPLICATION_STATUSES.map((status) => ({ status, count: countOf(status) }));
-  const hasApplications = applications.length > 0;
-  const inProgressCount = applications.filter((a) => IN_PROGRESS_STATUSES.includes(a.status)).length;
 
-  const recentApplications = [...applications]
-    .sort((a, b) => ((a.createdAt ?? "") < (b.createdAt ?? "") ? 1 : -1))
-    .slice(0, 5);
+  const weekly = counts?.weeklyStudy;
+  const hasWeeklyStudy = (weekly?.totalMinutes ?? 0) > 0;
+  const funnel = counts?.funnel;
 
   const firstName = meData?.data?.name?.trim();
   const hour = new Date().getHours();
@@ -51,15 +55,16 @@ export default function DashboardPage() {
       />
 
       <PageState
-        isLoading={dashboard.isLoading || applicationsQuery.isLoading}
-        isError={dashboard.isError || applicationsQuery.isError}
+        isLoading={dashboard.isLoading || statusCountsQuery.isLoading || recentQuery.isLoading}
+        isError={dashboard.isError || statusCountsQuery.isError || recentQuery.isError}
         onRetry={() => {
           void dashboard.refetch();
-          void applicationsQuery.refetch();
+          void statusCountsQuery.refetch();
+          void recentQuery.refetch();
         }}
       >
         <section className={styles.stats} aria-label="지원 요약">
-          <StatCard label="전체 지원" value={counts?.applications ?? 0} icon="briefcase" />
+          <StatCard label="전체 지원" value={total} icon="briefcase" />
           <StatCard
             label="진행 중"
             value={inProgressCount}
@@ -74,7 +79,7 @@ export default function DashboardPage() {
         <div className={styles.grid}>
           <Card
             title="전형 단계별 분포"
-            description={hasApplications ? `전체 ${applications.length}건 기준` : undefined}
+            description={hasApplications ? `전체 ${total}건 기준` : undefined}
           >
             {hasApplications ? (
               <ApplicationChart data={chartData} />
@@ -110,6 +115,38 @@ export default function DashboardPage() {
                 </Link>
               </li>
             </ul>
+          </Card>
+        </div>
+
+        <div className={styles.gridEven}>
+          <Card
+            title="최근 7일 학습"
+            description={weekly ? `합계 ${weekly.totalMinutes}분` : undefined}
+          >
+            {weekly && hasWeeklyStudy ? (
+              <WeeklyStudyChart days={weekly.days} />
+            ) : (
+              <EmptyState
+                compact
+                icon="clock"
+                message="이번 주 학습 기록이 없습니다. 학습 기록을 남기면 날짜별 시간이 표시됩니다."
+              />
+            )}
+          </Card>
+
+          <Card
+            title="지원 퍼널"
+            description={hasApplications ? `현재 단계 기준, 전체 ${total}건` : undefined}
+          >
+            {funnel && hasApplications ? (
+              <FunnelChart funnel={funnel} />
+            ) : (
+              <EmptyState
+                compact
+                icon="chart"
+                message="지원 내역을 기록하면 지원부터 최종 합격까지의 퍼널이 표시됩니다."
+              />
+            )}
           </Card>
         </div>
 

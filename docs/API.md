@@ -17,7 +17,7 @@
 | POST | /auth/refresh | Access Token 재발급 (Refresh Token 쿠키) | ✗ | |
 | POST | /auth/logout | 로그아웃, 기존 Refresh Token 전부 무효화 | ✗ | |
 | GET | /auth/me | 내 정보 (프로필 포함) | ✓ | |
-| PATCH | /auth/me | 프로필 수정 — 이름·닉네임·희망 직무·경력 단계·경력 연수·관심 스택만 (보낸 항목만 반영, 선택 항목은 `null` 로 삭제, 그 외 필드는 400) | ✓ | |
+| PATCH | /auth/me | 프로필 수정 — 이름·닉네임·희망 직무·경력 단계·경력 연수·관심 스택·`reminderEnabled`(마감일·면접 D-1 리마인더, boolean, 기본 꺼짐)만 (보낸 항목만 반영, 선택 항목은 `null` 로 삭제, 그 외 필드는 400) | ✓ | |
 | PATCH | /auth/me/password | 비밀번호 변경 — `currentPassword`·`newPassword`(8자 이상, 현재와 달라야 함). 다른 기기의 Refresh Token 은 무효화하고, 요청한 기기에는 새 토큰 쿠키를 발급해 로그인 유지 | ✓ | 15분 10회 |
 | DELETE | /auth/me | 회원 탈퇴 — body `password`. 연결 데이터를 모두 삭제하고 토큰 쿠키를 지움 (아래 참고) | ✓ | 15분 10회 |
 | POST | /auth/forgot-password | 비밀번호 재설정 메일 발송 (등록 여부와 무관하게 동일 응답) | ✗ | 15분 10회 |
@@ -159,7 +159,10 @@
 | --- | --- | --- | --- |
 | POST | /ai/cover-letter | 자기소개서 초안 생성 (`applicationId`) | 1시간 20회 |
 | POST | /ai/interview-questions | 예상 면접 질문 생성 (`applicationId`) | 1시간 20회 |
+- 자기소개서·면접 질문은 지원 내역에 공고가 연결되어 있으면 공고 본문을 반영해 만듭니다 (본인 공고만, 결과에 `jobPostingId` 저장). 연결이 없으면 공고 없이 만듭니다.
 | GET | /ai/analyses/:applicationId | 지원 건별 생성 이력 (최신순 → id 순, `cursor`·`limit` 지원) | |
+| PATCH | /ai/analyses/:id | 편집본 저장 (`editedContent`, 1~10,000자). `null` 이면 편집 취소 (원본 `content` 는 바뀌지 않음). 남의 결과는 404 | |
+| DELETE | /ai/analyses/:id | AI 결과 삭제 (외부 호출 없음, 사용 한도 미차감) | |
 | GET | /ai/usage | 오늘의 기능별 사용량·남은 횟수 (`features[]`, `limit`, `resetsAt`) | |
 
 - 기능별 하루 10회 한도입니다 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 한도를 넘으면 429 를 돌려주고 AI 를 호출하지 않습니다. 공고 적합도·이력서 분석은 429 때 분석 기록이 FAILED 로 남고 안내 메시지가 `errorMessage` 에 들어갑니다.
@@ -172,7 +175,7 @@
 
 | Method | URL | 설명 |
 | --- | --- | --- |
-| GET | /dashboard | 학습 기록 / 프로젝트 / 지원 현황 개수 |
+| GET | /dashboard | 학습 기록 / 프로젝트 / 지원 현황 개수 + `weeklyStudy`(최근 7일, 한국 시간 오늘 포함, 날짜별 학습 분·기록 없는 날 0) + `funnel`(현재 단계 기준 누적: `applied`·`documentPass`·`interview`·`finalPass`, 탈락은 `rejected`) |
 | GET | /health | 서버·DB 상태 (`{"status":"ok","db":"connected"}`, DB 장애 시 503) |
 | GET | /api-docs | Swagger UI |
 

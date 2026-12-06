@@ -1,5 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { generateCoverLetter, generateInterviewQuestions, getAiAnalyses, getAiUsage } from "../api/ai";
+import {
+  deleteAiAnalysis,
+  generateCoverLetter,
+  generateInterviewQuestions,
+  getAiAnalyses,
+  getAiUsage,
+  updateAiAnalysis,
+} from "../api/ai";
 import { getErrorMessage } from "../api/queryClient";
 import { useToast } from "../components/common/Toast";
 import { useCursorList } from "./useCursorList";
@@ -57,6 +64,41 @@ export const useGenerateInterviewQuestions = () => {
     },
     onError: (error) => {
       showToast(getErrorMessage(error, "면접 질문 생성에 실패했습니다. 잠시 후 다시 시도해주세요."), "error");
+    },
+  });
+};
+
+/** AI 결과 편집본 저장·취소. 같은 지원의 기록 목록을 새로 받는다 */
+export const useUpdateAiAnalysis = (applicationId: string) => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+
+  return useMutation({
+    mutationFn: ({ id, editedContent }: { id: string; editedContent: string | null }) =>
+      updateAiAnalysis(id, editedContent),
+    onSuccess: (_data, { editedContent }) => {
+      queryClient.invalidateQueries({ queryKey: ["ai-analyses", applicationId] });
+      showToast(editedContent === null ? "편집을 취소했습니다." : "편집 내용을 저장했습니다.");
+    },
+    onError: (error) => {
+      showToast(getErrorMessage(error, "저장하지 못했습니다. 다시 시도해주세요."), "error");
+    },
+  });
+};
+
+/** AI 결과 삭제. 사용 횟수는 줄지 않는다 (외부 호출이 없던 기록) */
+export const useDeleteAiAnalysis = (applicationId: string) => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+
+  return useMutation({
+    mutationFn: (id: string) => deleteAiAnalysis(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ai-analyses", applicationId] });
+      showToast("AI 결과를 삭제했습니다.");
+    },
+    onError: (error) => {
+      showToast(getErrorMessage(error, "삭제하지 못했습니다. 다시 시도해주세요."), "error");
     },
   });
 };

@@ -2,12 +2,14 @@ import { Router } from "express";
 import { authenticate } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import { aiLimiter } from "../middlewares/rateLimit.middleware";
-import { generateAnalysisSchema } from "../validations/ai.validation";
+import { generateAnalysisSchema, updateAnalysisSchema } from "../validations/ai.validation";
 import {
   coverLetterController,
   interviewQuestionsController,
   getAiAnalysesController,
   getAiUsageController,
+  updateAiAnalysisController,
+  deleteAiAnalysisController,
 } from "../controllers/ai.controller";
 
 const router = Router();
@@ -177,5 +179,72 @@ router.post(
  *         description: 지원 내역이 없거나 본인 것이 아님
  */
 router.get("/analyses/:applicationId", getAiAnalysesController);
+
+/**
+ * @swagger
+ * /ai/analyses/{id}:
+ *   patch:
+ *     summary: AI 결과 편집본 저장
+ *     description: |
+ *       원본(content)은 그대로 두고 편집본(editedContent)만 저장합니다. editedContent 를 null 로 보내면 편집을 지우고 원본을 다시 보여줍니다.
+ *       외부 AI 호출이 없어서 일일 사용 한도에는 영향이 없습니다.
+ *     tags: [AI]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [editedContent]
+ *             properties:
+ *               editedContent:
+ *                 type: string
+ *                 nullable: true
+ *                 maxLength: 10000
+ *                 description: 편집한 본문. null 이면 편집 취소
+ *     responses:
+ *       200:
+ *         description: 수정된 AI 결과
+ *       400:
+ *         description: 검증 실패 (빈 문자열, 길이 초과, 허용되지 않은 필드)
+ *       401:
+ *         description: 인증 필요
+ *       404:
+ *         description: AI 결과가 없거나 본인 것이 아님
+ */
+router.patch("/analyses/:id", validate(updateAnalysisSchema), updateAiAnalysisController);
+
+/**
+ * @swagger
+ * /ai/analyses/{id}:
+ *   delete:
+ *     summary: AI 결과 삭제
+ *     description: 외부 AI 호출이 없으므로 일일 사용 한도에는 영향이 없습니다.
+ *     tags: [AI]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: 삭제 완료
+ *       401:
+ *         description: 인증 필요
+ *       404:
+ *         description: AI 결과가 없거나 본인 것이 아님
+ */
+router.delete("/analyses/:id", deleteAiAnalysisController);
 
 export default router;

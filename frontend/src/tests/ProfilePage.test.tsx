@@ -20,6 +20,7 @@ const ME: Me = {
   experienceLevel: "JUNIOR_DEVELOPER",
   yearsOfExperience: 2,
   interestedStack: ["Node.js", "Docker"],
+  reminderEnabled: false,
   createdAt: "2026-11-01T03:00:00.000Z",
 };
 
@@ -101,9 +102,25 @@ describe("ProfilePage", () => {
       experienceLevel: "JUNIOR_DEVELOPER",
       yearsOfExperience: 2,
       interestedStack: ["Node.js", "Docker", "React"],
+      reminderEnabled: false,
     });
     expect(await screen.findByText("프로필을 저장했습니다.")).toBeInTheDocument();
     expect(queryClient.getQueryData(["me"])).toEqual(ok(updated));
+  });
+
+  it("리마인더는 기본 꺼짐이고, 켜서 저장하면 reminderEnabled: true 로 보낸다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValue(ok(ME));
+    vi.mocked(authApi.updateProfile).mockResolvedValue(ok({ ...ME, reminderEnabled: true }));
+    renderPage();
+
+    const reminder = await screen.findByRole("checkbox", { name: "마감일·면접 D-1 리마인더 받기" });
+    expect(reminder).not.toBeChecked();
+    await user.click(reminder);
+    await user.click(saveButton());
+
+    await waitFor(() => expect(authApi.updateProfile).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(authApi.updateProfile).mock.calls[0]?.[0]).toMatchObject({ reminderEnabled: true });
   });
 
   it("선택 항목을 비우면 null 로 보내고, 연차 입력이 없는 경력 수준이면 연차도 지운다", async () => {

@@ -113,6 +113,17 @@ router.post("/login", authLimiter, validate(loginSchema), authController.login);
  */
 router.post("/refresh", authController.refresh);
 
+/**
+ * @swagger
+ * /auth/logout:
+ *   post:
+ *     summary: 로그아웃
+ *     description: 리프레시 토큰 쿠키가 있으면 해당 사용자의 리프레시 토큰을 무효화하고, 인증 쿠키를 지웁니다. 쿠키가 없어도 200 입니다.
+ *     tags: [Auth]
+ *     responses:
+ *       200:
+ *         description: 로그아웃 완료 (인증 쿠키 삭제)
+ */
 router.post("/logout", authController.logout);
 
 /**
@@ -169,6 +180,9 @@ router.get("/me", authenticate, authController.getMe);
  *                 nullable: true
  *                 minimum: 0
  *                 maximum: 60
+ *               reminderEnabled:
+ *                 type: boolean
+ *                 description: 마감일·면접 D-1 리마인더 수신 (기본 꺼짐, 실발송은 운영 재개 후)
  *               interestedStack:
  *                 type: array
  *                 maxItems: 20

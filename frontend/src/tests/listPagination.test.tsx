@@ -59,6 +59,9 @@ const generated = (id: string, content: string): AiAnalysis => ({
   type: "COVER_LETTER",
   content,
   applicationId: "a1",
+  editedContent: null,
+  editedAt: null,
+  jobPostingId: null,
   createdAt: "2026-11-30T05:00:00.000Z",
 });
 

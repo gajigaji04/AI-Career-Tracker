@@ -1,6 +1,12 @@
 import { Response } from "express";
 import { AuthRequest } from "../middlewares/auth.middleware";
-import { generateCoverLetter, generateInterviewQuestions, getAiAnalyses } from "../services/ai.service";
+import {
+  deleteAiAnalysis,
+  generateCoverLetter,
+  generateInterviewQuestions,
+  getAiAnalyses,
+  updateAiAnalysis,
+} from "../services/ai.service";
 import { getAiUsage } from "../services/aiUsage.service";
 import { pageListQuerySchema } from "../validations/listQuery";
 
@@ -17,6 +23,16 @@ export const interviewQuestionsController = async (req: AuthRequest, res: Respon
 export const getAiUsageController = async (req: AuthRequest, res: Response) => {
   const result = await getAiUsage(req.userId!);
   res.json({ success: true, data: result });
+};
+
+export const updateAiAnalysisController = async (req: AuthRequest, res: Response) => {
+  const result = await updateAiAnalysis(req.userId!, req.params.id as string, req.body.editedContent as string | null);
+  res.json({ success: true, data: result });
+};
+
+export const deleteAiAnalysisController = async (req: AuthRequest, res: Response) => {
+  await deleteAiAnalysis(req.userId!, req.params.id as string);
+  res.status(200).json({ success: true, message: "삭제 완료" });
 };
 
 export const getAiAnalysesController = async (req: AuthRequest, res: Response) => {

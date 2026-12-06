@@ -6,7 +6,13 @@ export type AiAnalysisType = "COVER_LETTER" | "INTERVIEW_QUESTIONS";
 export type AiAnalysis = {
   id: string;
   type: AiAnalysisType;
+  /** AI 원본 (수정하지 않음) */
   content: string;
+  /** 사용자 편집본. 없으면 null → 원본을 보여준다 */
+  editedContent: string | null;
+  editedAt: string | null;
+  /** 생성할 때 반영한 공고 (지원에 공고가 연결된 경우) */
+  jobPostingId: string | null;
   applicationId: string;
   createdAt: string;
 };
@@ -35,6 +41,17 @@ export type AiUsage = {
 /** 오늘의 기능별 AI 사용량 (GET /ai/usage) */
 export const getAiUsage = async () => {
   const res = await api.get<ApiResponse<AiUsage>>("/ai/usage");
+  return res.data;
+};
+
+/** 편집본 저장. null 이면 편집을 지우고 원본으로 되돌린다 */
+export const updateAiAnalysis = async (id: string, editedContent: string | null) => {
+  const res = await api.patch<ApiResponse<AiAnalysis>>(`/ai/analyses/${id}`, { editedContent });
+  return res.data;
+};
+
+export const deleteAiAnalysis = async (id: string) => {
+  const res = await api.delete<{ success: boolean; message: string }>(`/ai/analyses/${id}`);
   return res.data;
 };
 

@@ -18,6 +18,7 @@
 | experienceLevel | Enum? | STUDENT, JOB_SEEKER, NEW_DEVELOPER, JUNIOR_DEVELOPER, EXPERIENCED_DEVELOPER |
 | yearsOfExperience | Int? | 경력 연차 |
 | interestedStack | String[] | 관심 기술 (기본 `[]`) |
+| reminderEnabled | Boolean | 마감일·면접 D-1 리마인더 수신 (opt-in, 기본 `false`) |
 | phone | String? (unique) | 휴대폰 번호 — 아이디 찾기용 |
 | phoneVerificationCode | String? | 아이디 찾기 인증번호 (6자리) |
 | phoneVerificationCodeExpiresAt | DateTime? | 인증번호 만료 시각 (발급 후 5분) |
@@ -201,18 +202,36 @@
 
 ## AiAnalysis
 
-AI 생성 결과 (덮어쓰지 않고 누적)
+AI 생성 결과 (덮어쓰지 않고 누적). `content` 는 AI 원본이고 사용자 편집은 `editedContent` 에 따로 둡니다 (원본 보존).
 
 | Column | Type | Description |
 | --- | --- | --- |
 | id | String (PK) | 분석 ID |
 | userId | String (FK → User) | 요청한 사용자 |
 | applicationId | String (FK → Application, **ON DELETE CASCADE**) | 대상 지원 건 |
+| jobPostingId | String? (FK → JobPosting, **ON DELETE SET NULL**) | 생성할 때 반영한 공고 (지원에 공고가 연결된 경우에만) |
 | type | Enum | COVER_LETTER, INTERVIEW_QUESTIONS |
-| content | String | 생성 결과 |
+| content | String | 생성 결과 원본 (수정하지 않음) |
+| editedContent | String? | 사용자 편집본 (없으면 null → 원본 표시) |
+| editedAt | DateTime? | 편집 시각 (편집을 지우면 null) |
 | createdAt | DateTime | 생성일 |
 
 ---
+
+## ReminderDispatch
+
+리마인더 발송 기록. 같은 일정은 한 번만 보내도록 `(userId, kind, targetId, targetAt)` 를 유일 제약으로 둡니다. 발송이 실패하면 기록을 지워 다음 실행에서 다시 보냅니다. 실발송은 아직 없고 로컬 mock 발송만 기록합니다 (P2-8 이후 연결).
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 기록 ID |
+| userId | String (FK → User, **ON DELETE CASCADE**) | 수신 사용자 |
+| kind | Enum | DEADLINE (지원 마감), INTERVIEW (면접) |
+| targetId | String | 지원 내역 ID (DEADLINE) 또는 면접 ID (INTERVIEW) |
+| targetAt | DateTime | 발송 대상 일정 시각 (면접 시각을 바꾸면 새 일정으로 다시 보낼 수 있음) |
+| sentAt | DateTime | 기록 시각 |
+
+유일 제약: `(userId, kind, targetId, targetAt)`
 
 ## AiUsage
 
@@ -246,6 +265,7 @@ User (1)
 │   └── JobFitAnalysis (N) ← JobPosting 삭제 시 함께 삭제 (CASCADE)
 ├── Resume (N)           ← (userId, version) unique
 ├── AiUsage (N)          ← 기능별 일일 한도 집계용 (CASCADE)
+├── ReminderDispatch (N) ← 리마인더 발송 기록 (CASCADE, 유일 제약)
 └── AiAnalysis (N)
 ```
 

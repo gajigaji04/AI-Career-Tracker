@@ -301,6 +301,7 @@ const ME_SELECT = {
   experienceLevel: true,
   yearsOfExperience: true,
   interestedStack: true,
+  reminderEnabled: true,
   createdAt: true,
 } as const;
 
@@ -322,6 +323,7 @@ export const updateProfile = async (userId: string, dto: UpdateProfileDto) => {
   if (dto.experienceLevel !== undefined) data.experienceLevel = dto.experienceLevel;
   if (dto.yearsOfExperience !== undefined) data.yearsOfExperience = dto.yearsOfExperience;
   if (dto.interestedStack !== undefined) data.interestedStack = dto.interestedStack;
+  if (dto.reminderEnabled !== undefined) data.reminderEnabled = dto.reminderEnabled;
 
   try {
     return await prisma.user.update({

@@ -245,3 +245,63 @@
     position: static;
   }
 }
+
+/* 결과 카드 액션 (복사·편집·삭제) */
+.resultActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.deleteBtn:hover:not(:disabled) {
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+}
+
+/* 편집본 / 원본 전환 */
+.segment {
+  display: inline-flex;
+  margin-bottom: var(--space-3);
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.segment button {
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.segment button[aria-pressed="true"] {
+  background: var(--color-surface);
+  color: var(--color-text-strong);
+  box-shadow: var(--shadow-xs);
+}
+
+.editedTag {
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--color-primary-subtle);
+  font-size: var(--text-xs);
+  color: var(--color-primary);
+}
+
+.postingNote {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}

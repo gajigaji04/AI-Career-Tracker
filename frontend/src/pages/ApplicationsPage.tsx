@@ -93,6 +93,11 @@ export default function ApplicationsPage() {
   };
 
   const handleEdit = (app: Application) => setEditingApp(app);
+  // 단계 이동은 PATCH 1회 (서버가 단계 기록을 남긴다). 실패하면 목록이 바뀌지 않아 카드는 원래 열에 그대로 있다
+  const moveApplication = (app: Application, status: ApplicationStatus) => {
+    if (app.status === status) return;
+    updateApplication.mutate({ id: app.id, data: { status } });
+  };
   // 삭제는 확인창에서 한 번 더 확인한 뒤 실행
   const handleDelete = (id: string) =>
     setDeletingApp(applications.find((a) => a.id === id) ?? null);
@@ -168,7 +173,21 @@ export default function ApplicationsPage() {
         {columns.map((status) => {
           const items = applications.filter((a) => a.status === status);
           return (
-            <section key={status} className={styles.column} aria-label={`${APPLICATION_STATUS_LABEL[status]} 단계`}>
+            <section
+              key={status}
+              className={styles.column}
+              aria-label={`${APPLICATION_STATUS_LABEL[status]} 단계`}
+              onDragOver={(event) => {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const id = event.dataTransfer.getData("text/plain");
+                const app = applications.find((item) => item.id === id);
+                if (app) moveApplication(app, status);
+              }}
+            >
               <header className={styles.columnHeader}>
                 <Badge status={status} />
                 <span className={`${styles.columnCount} num`}>{items.length}</span>
@@ -181,6 +200,7 @@ export default function ApplicationsPage() {
                       application={app}
                       onEdit={handleEdit}
                       onDelete={handleDelete}
+                      onMove={moveApplication}
                     />
                   ))
                 ) : (

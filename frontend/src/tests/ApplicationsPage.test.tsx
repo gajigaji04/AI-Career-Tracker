@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -8,6 +8,7 @@ import { ToastProvider } from "../components/common/Toast";
 import * as applicationApi from "../api/application";
 import type { Application, ApplicationListQuery } from "../api/application";
 import { LIST_PAGE_SIZE } from "../hooks/useCursorList";
+import { APPLICATION_STATUS_LABEL } from "../constants/application";
 
 vi.mock("../api/application");
 
@@ -213,5 +214,68 @@ describe("ApplicationsPage - 삭제 확인", () => {
     await waitFor(() => expect(applicationApi.deleteApplication).toHaveBeenCalledTimes(1));
     expect(vi.mocked(applicationApi.deleteApplication).mock.calls[0]![0]).toBe("a2");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});
+
+describe("ApplicationsPage - 칸반 단계 이동", () => {
+  const label = (status: keyof typeof APPLICATION_STATUS_LABEL) => APPLICATION_STATUS_LABEL[status];
+  const NEO = "네오테크 프론트엔드 개발자";
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    localStorage.clear();
+    localStorage.setItem("careerhub.applications.view", "board");
+    vi.mocked(applicationApi.getApplications).mockImplementation(serveApplications);
+    vi.mocked(applicationApi.getApplicationStatusCounts).mockResolvedValue({ success: true, data: STATUS_COUNTS });
+    vi.mocked(applicationApi.updateApplication).mockResolvedValue({} as never);
+  });
+
+  it("카드 메뉴에서 단계를 고르면 그 단계로 PATCH 1회 (현재 단계는 메뉴에 없다)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("네오테크");
+
+    await user.click(screen.getByRole("button", { name: `${NEO} 단계 이동` }));
+    expect(screen.queryByRole("button", { name: `${NEO} ${label("INTERVIEW")} 단계로 이동` })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: `${NEO} ${label("FINAL_PASS")} 단계로 이동` }));
+
+    await waitFor(() => expect(applicationApi.updateApplication).toHaveBeenCalledTimes(1));
+    expect(applicationApi.updateApplication).toHaveBeenCalledWith("a1", { status: "FINAL_PASS" });
+  });
+
+  it("카드를 다른 열로 드롭하면 그 단계로 PATCH 1회", async () => {
+    renderPage();
+    await screen.findByText("네오테크");
+
+    const finalColumn = screen.getByRole("region", { name: `${label("FINAL_PASS")} 단계` });
+    fireEvent.drop(finalColumn, { dataTransfer: { getData: () => "a1" } });
+
+    await waitFor(() => expect(applicationApi.updateApplication).toHaveBeenCalledTimes(1));
+    expect(applicationApi.updateApplication).toHaveBeenCalledWith("a1", { status: "FINAL_PASS" });
+  });
+
+  it("같은 열에 드롭하면 요청하지 않는다", async () => {
+    renderPage();
+    await screen.findByText("네오테크");
+
+    const interviewColumn = screen.getByRole("region", { name: `${label("INTERVIEW")} 단계` });
+    fireEvent.drop(interviewColumn, { dataTransfer: { getData: () => "a1" } });
+
+    expect(applicationApi.updateApplication).not.toHaveBeenCalled();
+  });
+
+  it("이동이 실패하면 토스트를 보여주고 카드는 원래 열에 그대로 둔다", async () => {
+    vi.mocked(applicationApi.updateApplication).mockRejectedValue(new Error("server down"));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("네오테크");
+
+    await user.click(screen.getByRole("button", { name: `${NEO} 단계 이동` }));
+    await user.click(screen.getByRole("button", { name: `${NEO} ${label("FINAL_PASS")} 단계로 이동` }));
+
+    expect(await screen.findByText("지원 내역 수정에 실패했습니다. 다시 시도해주세요.")).toBeInTheDocument();
+    const interviewColumn = screen.getByRole("region", { name: `${label("INTERVIEW")} 단계` });
+    expect(within(interviewColumn).getByText("네오테크")).toBeInTheDocument();
   });
 });

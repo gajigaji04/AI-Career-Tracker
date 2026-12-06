@@ -108,3 +108,17 @@ th.dateCol {
     gap: var(--space-3);
   }
 }
+
+/* 두 번째 줄: 주간 학습 · 지원 퍼널 (같은 너비) */
+.gridEven {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+@media (max-width: 768px) {
+  .gridEven {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

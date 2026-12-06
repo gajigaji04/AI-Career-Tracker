@@ -16,6 +16,8 @@ export type Me = AuthUser & {
   experienceLevel: ExperienceLevel | null;
   yearsOfExperience: number | null;
   interestedStack: string[];
+  /** 마감일·면접 D-1 리마인더 수신 (기본 꺼짐) */
+  reminderEnabled: boolean;
   createdAt: string;
 };
 
@@ -23,6 +25,7 @@ export type Me = AuthUser & {
 export type UpdateProfileInput = Partial<{
   name: string;
   nickname: string;
+  reminderEnabled: boolean;
   jobTitle: string | null;
   experienceLevel: ExperienceLevel | null;
   yearsOfExperience: number | null;

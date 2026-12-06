@@ -103,6 +103,8 @@ export const updateProfileSchema = z
           (stack, index) => stacks.findIndex((other) => other.toLowerCase() === stack.toLowerCase()) === index,
         ),
       ),
+    // 마감일·면접 D-1 리마인더 수신 여부 (opt-in, 기본 꺼짐)
+    reminderEnabled: z.boolean(),
   })
   .partial()
   .strict()
