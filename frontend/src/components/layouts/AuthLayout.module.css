@@ -12,28 +12,6 @@
   padding: var(--space-12) var(--space-5) var(--space-8);
 }
 
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-tight);
-  color: var(--color-text-strong);
-  text-decoration: none;
-}
-
-.brandMark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-md);
-  background: var(--color-primary);
-  color: var(--color-text-inverse);
-}
-
 .main {
   display: flex;
   flex: 1;
@@ -71,16 +49,6 @@
   .header {
     justify-content: flex-start;
     padding: var(--space-6) var(--space-5) var(--space-8);
-  }
-
-  .brand {
-    font-size: var(--text-lg);
-  }
-
-  .brandMark {
-    width: 26px;
-    height: 26px;
-    border-radius: var(--radius-sm);
   }
 
   .panel {

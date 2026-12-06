@@ -13,6 +13,7 @@
   --gray-300: #cfd4dc;
   --gray-400: #9aa3b2;
   --gray-500: #6b7587;
+  --gray-550: #596376;
   --gray-600: #4a5468;
   --gray-700: #343d50;
   --gray-800: #1f2738;
@@ -49,8 +50,8 @@
 
   --color-text-strong: var(--gray-900);
   --color-text: var(--gray-700);
-  --color-text-muted: var(--gray-500);
-  --color-text-subtle: var(--gray-400);
+  --color-text-muted: var(--gray-550);
+  --color-text-subtle: var(--gray-500);
   --color-text-inverse: var(--gray-0);
 
   --color-border: var(--gray-200);
@@ -179,6 +180,8 @@
 
 body {
   margin: 0;
+  /* 한글 단어가 어절 중간에서 끊기지 않도록 */
+  word-break: keep-all;
 }
 
 button,

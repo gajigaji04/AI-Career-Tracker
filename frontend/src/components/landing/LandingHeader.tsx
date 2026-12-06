@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import Button from "../common/Button";
-import Icon from "../common/Icon";
+import BrandLogo from "../common/BrandLogo";
 import styles from "./LandingHeader.module.css";
 
 export default function LandingHeader() {
@@ -9,11 +9,8 @@ export default function LandingHeader() {
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
-        <Link to="/" className={styles.logo}>
-          <span className={styles.logoIcon} aria-hidden="true">
-            <Icon name="target" size={15} strokeWidth={2} />
-          </span>
-          CareerHub
+        <Link to="/">
+          <BrandLogo size="md" />
         </Link>
 
         <nav className={styles.actions} aria-label="계정">

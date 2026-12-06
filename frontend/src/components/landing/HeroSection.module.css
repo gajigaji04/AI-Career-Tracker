@@ -1,5 +1,4 @@
 .hero {
-  word-break: keep-all;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
   align-items: center;

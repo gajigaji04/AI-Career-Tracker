@@ -28,27 +28,6 @@
   background: var(--color-surface-muted);
 }
 
-.logo {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-md);
-  font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-tight);
-  color: var(--color-text-strong);
-}
-
-.logoMark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-xs);
-  background: var(--color-primary);
-  color: var(--color-text-inverse);
-}
-
 @media (max-width: 768px) {
   .header {
     display: flex;

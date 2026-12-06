@@ -1,5 +1,4 @@
 .section {
-  word-break: keep-all;
   max-width: 1200px;
   margin: 0 auto;
   padding: var(--space-16) var(--space-6);
@@ -64,7 +63,7 @@
 }
 
 .stepDesc {
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   line-height: 1.65;
   color: var(--color-text-muted);
 }

@@ -1,5 +1,4 @@
 .section {
-  word-break: keep-all;
   border-top: 1px solid var(--color-border);
   background: var(--color-canvas);
 }
@@ -54,7 +53,7 @@
 }
 
 .itemDesc {
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   line-height: 1.65;
   color: var(--color-text-muted);
 }

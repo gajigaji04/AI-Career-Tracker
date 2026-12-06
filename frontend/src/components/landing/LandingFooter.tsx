@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import Icon from "../common/Icon";
+import BrandLogo from "../common/BrandLogo";
 import styles from "./LandingFooter.module.css";
 
 export default function LandingFooter() {
@@ -7,12 +7,7 @@ export default function LandingFooter() {
     <footer className={styles.footer}>
       <div className={styles.inner}>
         <div className={styles.brand}>
-          <span className={styles.logo}>
-            <span className={styles.logoIcon} aria-hidden="true">
-              <Icon name="target" size={13} strokeWidth={2} />
-            </span>
-            CareerHub
-          </span>
+          <BrandLogo size="sm" />
           <p className={styles.tagline}>개발자 취업 준비 과정을 통합 관리하는 AI 커리어 관리 플랫폼</p>
         </div>
 

@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../hooks/useMe";
 import { logout } from "../../api/auth";
+import BrandLogo from "../common/BrandLogo";
 import Icon from "../common/Icon";
 import { NAV_GROUPS } from "./navItems";
 import styles from "./Sidebar.module.css";
@@ -52,12 +53,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
         aria-label="주 메뉴"
       >
         <div className={styles.top}>
-          <span className={styles.logo}>
-            <span className={styles.logoMark} aria-hidden="true">
-              <Icon name="target" size={16} strokeWidth={2} />
-            </span>
-            CareerHub
-          </span>
+          <BrandLogo size="md" />
           <button
             ref={closeBtnRef}
             type="button"

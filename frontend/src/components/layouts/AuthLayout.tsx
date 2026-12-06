@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import Icon from "../common/Icon";
+import BrandLogo from "../common/BrandLogo";
 import styles from "./AuthLayout.module.css";
 
 type AuthLayoutProps = {
@@ -13,11 +13,8 @@ export default function AuthLayout({ children, wide = false }: AuthLayoutProps) 
   return (
     <div className={styles.container}>
       <header className={styles.header}>
-        <Link to="/" className={styles.brand}>
-          <span className={styles.brandMark} aria-hidden="true">
-            <Icon name="target" size={18} strokeWidth={2} />
-          </span>
-          CareerHub
+        <Link to="/">
+          <BrandLogo size="lg" />
         </Link>
       </header>
 

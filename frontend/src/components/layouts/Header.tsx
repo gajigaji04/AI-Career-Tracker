@@ -1,3 +1,4 @@
+import BrandLogo from "../common/BrandLogo";
 import Icon from "../common/Icon";
 import styles from "./Header.module.css";
 
@@ -20,12 +21,7 @@ export default function Header({ isMenuOpen, onMenuClick }: HeaderProps) {
       >
         <Icon name="menu" size={20} />
       </button>
-      <span className={styles.logo}>
-        <span className={styles.logoMark} aria-hidden="true">
-          <Icon name="target" size={14} strokeWidth={2} />
-        </span>
-        CareerHub
-      </span>
+      <BrandLogo size="sm" />
     </header>
   );
 }
