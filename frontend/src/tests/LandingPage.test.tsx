@@ -1,21 +1,35 @@
-import { describe, it, expect, vi, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import LandingPage from "../pages/LandingPage";
+import { getPublicJobs } from "../api/publicJob";
 
-const IMPLEMENTED_PATHS = ["/app/applications", "/app/ai", "/app/mock-interview", "/app/resumes"];
+vi.mock("../api/publicJob", () => ({
+  getPublicJobs: vi.fn(),
+  getPublicJob: vi.fn(),
+}));
+
+const IMPLEMENTED_PATHS = ["/jobs", "/app/applications", "/app/ai", "/app/mock-interview", "/app/resumes"];
 
 beforeAll(() => {
   // Hero 의 카운트업 훅이 matchMedia 를 쓴다. 테스트에서는 동작 줄이기 설정으로 두어 최종 값을 바로 보여 준다
   window.matchMedia = vi.fn().mockReturnValue({ matches: true, addListener: vi.fn(), removeListener: vi.fn() }) as never;
 });
 
+beforeEach(() => {
+  vi.mocked(getPublicJobs).mockResolvedValue({ success: true, data: [], nextCursor: null });
+});
+
 function renderLanding() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter>
-      <LandingPage />
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -37,15 +51,42 @@ describe("LandingPage (Phase 3)", () => {
     expect(hrefs).toEqual(IMPLEMENTED_PATHS);
   });
 
-  it("최신·인기 공고는 가짜 공고 없이 빈 상태 문구만 보여 준다", () => {
+  it("공개 공고가 없으면 최신 공고는 빈 상태, 인기 공고는 집계 없음 문구만 보여 준다", async () => {
     renderLanding();
     const section = screen.getByRole("region", { name: "채용 공고" });
 
     expect(within(section).getByText("최신 채용 공고")).toBeInTheDocument();
     expect(within(section).getByText("인기 채용 공고")).toBeInTheDocument();
-    expect(within(section).getByText(/아직 등록된 공개 공고가 없습니다/)).toBeInTheDocument();
+    expect(await within(section).findByText(/아직 등록된 공개 공고가 없습니다/)).toBeInTheDocument();
     expect(within(section).getByText(/집계된 데이터가 없습니다/)).toBeInTheDocument();
     expect(within(section).queryAllByRole("link")).toHaveLength(0);
+  });
+
+  it("최신 공개 공고가 있으면 실제 공고 상세로 연결한다", async () => {
+    vi.mocked(getPublicJobs).mockResolvedValue({
+      success: true,
+      nextCursor: null,
+      data: [
+        {
+          id: "job-1",
+          companyName: "샘플소프트 A",
+          position: "백엔드 개발자",
+          region: "서울 강남구",
+          employmentType: "FULL_TIME",
+          careerMin: 1,
+          careerMax: 3,
+          techStacks: ["Java"],
+          deadlineAt: null,
+          source: "SAMPLE",
+          createdAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+    });
+    renderLanding();
+
+    const link = await screen.findByRole("link", { name: /백엔드 개발자/ });
+    expect(link).toHaveAttribute("href", "/jobs/job-1");
+    expect(screen.getByRole("link", { name: "전체 보기" })).toHaveAttribute("href", "/jobs");
   });
 
   it("기능 소개 섹션에는 AI 분석 카드를 두지 않는다 (AI 소개 섹션과 중복)", () => {

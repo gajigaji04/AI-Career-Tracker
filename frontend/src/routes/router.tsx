@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { createBrowserRouter } from "react-router-dom";
 
 import RootLayout from "../components/layouts/RootLayout";
+import PublicLayout from "../components/layouts/PublicLayout";
 import Spinner from "../components/common/Spinner";
 import NotFoundPage from "../pages/NotFoundPage";
 import { GuestOnly, RequireAuth } from "./guards";
@@ -25,6 +26,8 @@ const JobPostingDetailPage = lazy(() => import("../pages/JobPostingDetailPage"))
 const ProfilePage = lazy(() => import("../pages/ProfilePage"));
 const MockInterviewPage = lazy(() => import("../pages/MockInterviewPage"));
 const LegalPage = lazy(() => import("../pages/LegalPage"));
+const PublicJobsPage = lazy(() => import("../pages/PublicJobsPage"));
+const PublicJobDetailPage = lazy(() => import("../pages/PublicJobDetailPage"));
 
 const PageFallback = () => (
   <div
@@ -60,6 +63,14 @@ export const router = createBrowserRouter([
   // 약관·개인정보처리방침 자리 표시 (로그인 없이 연다)
   { path: "/terms", element: withSuspense(<LegalPage title="이용약관" />) },
   { path: "/privacy", element: withSuspense(<LegalPage title="개인정보처리방침" />) },
+  // 공개 채용 공고: 로그인 없이 목록·검색·상세를 본다
+  {
+    element: <PublicLayout />,
+    children: [
+      { path: "/jobs", element: withSuspense(<PublicJobsPage />) },
+      { path: "/jobs/:id", element: withSuspense(<PublicJobDetailPage />) },
+    ],
+  },
   // 비밀번호 재설정·이메일 찾기는 로그인 상태와 관계없이 연다 (메일 링크로 들어올 수 있음)
   {
     path: "/forgot-password",

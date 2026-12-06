@@ -5,8 +5,9 @@ import BrandLogo from "../common/BrandLogo";
 import Icon from "../common/Icon";
 import styles from "./LandingHeader.module.css";
 
-/** 구현된 경로만 둔다. 채용 공고 탐색(공개 목록)은 Phase 4 에서 추가한다 */
+/** 구현된 경로만 둔다 */
 const NAV_ITEMS = [
+  { to: "/jobs", label: "채용 공고" },
   { to: "/app/applications", label: "지원 관리" },
   { to: "/app/ai", label: "AI 도우미" },
   { to: "/app/mock-interview", label: "모의 면접" },
