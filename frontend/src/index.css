@@ -86,20 +86,20 @@
     "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
 
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-base: 14px;
-  --text-md: 15px;
-  --text-lg: 16px;
-  --text-xl: 18px;
-  --text-2xl: 22px;
-  --text-3xl: 28px;
-  --text-4xl: 36px;
+  --text-xs: 14px;
+  --text-sm: 16px;
+  --text-base: 17px;
+  --text-md: 18px;
+  --text-lg: 19px;
+  --text-xl: 22px;
+  --text-2xl: 26px;
+  --text-3xl: 34px;
+  --text-4xl: 43px;
   /* 랜딩 히어로 제목 전용 (데스크톱 → 태블릿 → 모바일) */
-  --text-display-xl: 56px;
-  --text-display-lg: 48px;
-  --text-display-md: 40px;
-  --text-display-sm: 32px;
+  --text-display-xl: 67px;
+  --text-display-lg: 58px;
+  --text-display-md: 48px;
+  --text-display-sm: 38px;
 
   --weight-regular: 400;
   --weight-medium: 500;
