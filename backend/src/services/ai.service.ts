@@ -165,7 +165,7 @@ ${request}`,
   ];
 };
 
-const findOwnedApplication = async (userId: string, applicationId: string) => {
+export const findOwnedApplication = async (userId: string, applicationId: string) => {
   const application = await prisma.application.findFirst({
     where: { id: applicationId, userId },
     include: {
@@ -177,7 +177,7 @@ const findOwnedApplication = async (userId: string, applicationId: string) => {
 };
 
 /** 지원에 연결된 공고 중 본인 것만 돌려준다 (없거나 남의 공고면 null → 공고 없이 생성) */
-const ownPostingOf = (
+export const ownPostingOf = (
   application: { jobPosting?: { id: string; userId: string; companyName: string; position: string; content: string } | null },
   userId: string,
 ): PostingInfo | null => {

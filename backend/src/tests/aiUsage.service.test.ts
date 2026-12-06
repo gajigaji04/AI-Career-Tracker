@@ -134,6 +134,7 @@ describe("aiUsage.service", () => {
         { feature: "INTERVIEW_QUESTIONS", used: 0, remaining: 10 },
         { feature: "JOB_FIT", used: 3, remaining: 7 },
         { feature: "RESUME_ANALYSIS", used: 0, remaining: 10 },
+        { feature: "MOCK_INTERVIEW", used: 0, remaining: 10 },
       ]);
     });
   });

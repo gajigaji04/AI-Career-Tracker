@@ -58,6 +58,7 @@ model User {
   jobFitAnalyses JobFitAnalysis[]
   resumeAnalyses ResumeAnalysis[]
   aiUsages     AiUsage[]
+  mockInterviewSessions MockInterviewSession[]
   reminderDispatches ReminderDispatch[]
 }
 
@@ -151,6 +152,7 @@ model Application {
   aiAnalyses  AiAnalysis[]
   statusHistories ApplicationStatusHistory[]
   interviews      Interview[]
+  mockInterviewSessions MockInterviewSession[]
 
   // 공고에서 만든 지원 내역이면 원본 공고와 연결 (공고 삭제 시 연결만 끊고 지원 내역은 남긴다)
   jobPostingId String?
@@ -191,6 +193,42 @@ enum InterviewType {
 }
 
 // 면접 일정 (지원 내역 하나에 여러 건)
+enum MockInterviewStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+// 모의 면접 세션. 질문·답변·피드백은 턴(MockInterviewTurn)에 쌓는다
+model MockInterviewSession {
+  id            String              @id @default(uuid())
+  status        MockInterviewStatus @default(IN_PROGRESS)
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  userId        String
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applicationId String
+  application   Application         @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  turns         MockInterviewTurn[]
+
+  @@index([userId, createdAt, id])
+}
+
+model MockInterviewTurn {
+  id        String               @id @default(uuid())
+  seq       Int
+  question  String
+  // 답변 전에는 null. 답변을 저장할 때 한 번만 채운다
+  answer    String?
+  feedback  String?
+  createdAt DateTime             @default(now())
+
+  sessionId String
+  session   MockInterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, seq])
+}
+
 model Interview {
   id            String        @id @default(uuid())
   applicationId String
@@ -323,6 +361,7 @@ enum AiFeature {
   INTERVIEW_QUESTIONS
   JOB_FIT
   RESUME_ANALYSIS
+  MOCK_INTERVIEW
 }
 
 enum AiUsageStatus {

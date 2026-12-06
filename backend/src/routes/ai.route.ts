@@ -3,6 +3,12 @@ import { authenticate } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import { aiLimiter } from "../middlewares/rateLimit.middleware";
 import { generateAnalysisSchema, updateAnalysisSchema } from "../validations/ai.validation";
+import { answerMockInterviewSchema, startMockInterviewSchema } from "../validations/mockInterview.validation";
+import {
+  answerMockInterviewController,
+  getMockInterviewController,
+  startMockInterviewController,
+} from "../controllers/mockInterview.controller";
 import {
   coverLetterController,
   interviewQuestionsController,
@@ -246,5 +252,106 @@ router.patch("/analyses/:id", validate(updateAnalysisSchema), updateAiAnalysisCo
  *         description: AI 결과가 없거나 본인 것이 아님
  */
 router.delete("/analyses/:id", deleteAiAnalysisController);
+
+/**
+ * @swagger
+ * /ai/mock-interviews:
+ *   post:
+ *     summary: 모의 면접 시작 (첫 질문 생성, AI 한도 1회 차감)
+ *     tags: [AI]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [applicationId]
+ *             properties:
+ *               applicationId:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: 세션과 첫 질문 (turns[0].question)
+ *       400:
+ *         description: 검증 실패
+ *       404:
+ *         description: 지원 내역이 없거나 본인 것이 아님
+ *       429:
+ *         description: 오늘 한도 초과
+ *       502:
+ *         description: AI 호출 실패 또는 응답 형식 오류
+ *       401:
+ *         description: 인증 필요
+ */
+router.post("/mock-interviews", aiLimiter, validate(startMockInterviewSchema), startMockInterviewController);
+
+/**
+ * @swagger
+ * /ai/mock-interviews/{id}:
+ *   get:
+ *     summary: 모의 면접 세션 조회 (질문·답변·피드백 턴 목록)
+ *     tags: [AI]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: 세션
+ *       404:
+ *         description: 세션이 없거나 본인 것이 아님
+ *       401:
+ *         description: 인증 필요
+ */
+router.get("/mock-interviews/:id", getMockInterviewController);
+
+/**
+ * @swagger
+ * /ai/mock-interviews/{id}/answers:
+ *   post:
+ *     summary: 마지막 질문에 답변 → 피드백과 다음 질문 생성 (AI 한도 1회 차감). 마지막 질문이면 세션 종료
+ *     tags: [AI]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [answer]
+ *             properties:
+ *               answer:
+ *                 type: string
+ *                 maxLength: 3000
+ *     responses:
+ *       200:
+ *         description: 갱신된 세션
+ *       400:
+ *         description: 검증 실패
+ *       404:
+ *         description: 세션이 없거나 본인 것이 아님
+ *       409:
+ *         description: 이미 끝난 세션 또는 이미 답변한 질문
+ *       429:
+ *         description: 오늘 한도 초과
+ *       502:
+ *         description: AI 호출 실패 또는 응답 형식 오류 (답변은 저장되지 않음)
+ *       401:
+ *         description: 인증 필요
+ */
+router.post("/mock-interviews/:id/answers", aiLimiter, validate(answerMockInterviewSchema), answerMockInterviewController);
 
 export default router;

@@ -14,6 +14,7 @@ export const AI_FEATURES: readonly AiFeature[] = [
   "INTERVIEW_QUESTIONS",
   "JOB_FIT",
   "RESUME_ANALYSIS",
+  "MOCK_INTERVIEW",
 ];
 
 const FEATURE_LABELS: Record<AiFeature, string> = {
@@ -21,6 +22,7 @@ const FEATURE_LABELS: Record<AiFeature, string> = {
   INTERVIEW_QUESTIONS: "면접 질문 생성",
   JOB_FIT: "공고 적합도 분석",
   RESUME_ANALYSIS: "이력서 분석",
+  MOCK_INTERVIEW: "모의 면접",
 };
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
