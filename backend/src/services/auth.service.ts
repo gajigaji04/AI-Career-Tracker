@@ -168,6 +168,13 @@ export const requestPasswordReset = async (email: string) => {
 
   const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${token}`;
 
+  // 로컬 개발(NODE_ENV=development): 실제 메일 대신 재설정 링크를 로그로 남긴다 (SMS 개발 모드와 같은 방식).
+  // 운영 발송 경로는 바뀌지 않는다.
+  if (process.env.NODE_ENV === "development") {
+    logger.info({ email, resetUrl }, "[mail dev mode] 비밀번호 재설정 메일 대신 링크를 로그로 남김");
+    return;
+  }
+
   const { error } = await getResendClient().emails.send({
     from: process.env.RESEND_FROM_EMAIL ?? "CareerHub <onboarding@resend.dev>",
     to: email,
