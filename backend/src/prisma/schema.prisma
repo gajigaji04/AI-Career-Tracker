@@ -412,3 +412,46 @@ model ReminderDispatch {
 
   @@unique([userId, kind, targetId, targetAt])
 }
+
+enum EmploymentType {
+  FULL_TIME
+  CONTRACT
+  INTERN
+  PART_TIME
+  OTHER
+}
+
+enum PublicJobSource {
+  SAMPLE
+  MANUAL
+}
+
+// 공개 채용 공고 (운영자 가져오기로만 등록). 사용자 소유가 없고, 사용자별 JobPosting 과 분리한다
+model PublicJobPosting {
+  id              String          @id @default(uuid())
+  // 가져오기 중복 방지 키 (같은 키는 갱신, 새 키는 생성)
+  sourceKey       String          @unique
+  source          PublicJobSource
+  sourceName      String?
+  sourceUpdatedAt DateTime?
+
+  companyName     String
+  position        String
+  url             String?
+  content         String
+  region          String?
+  employmentType  EmploymentType?
+  // 경력 범위(년). careerMax 가 null 이면 상한 없음. 신입은 0~0
+  careerMin       Int?
+  careerMax       Int?
+  techStacks      String[]        @default([])
+  deadlineAt      DateTime?
+
+  // false 면 목록·상세에서 숨긴다
+  isPublished     Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([isPublished, createdAt, id])
+  @@index([isPublished, deadlineAt])
+}

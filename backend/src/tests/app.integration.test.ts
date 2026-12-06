@@ -50,6 +50,10 @@ vi.mock("../prisma/prisma", () => ({
       update: vi.fn(),
       delete: vi.fn(),
     },
+    publicJobPosting: {
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+    },
     jobFitAnalysis: {
       findMany: vi.fn(),
       updateMany: vi.fn(),
@@ -1538,5 +1542,41 @@ describe("탈퇴한 사용자의 남은 토큰 (인증 미들웨어)", () => {
 
     expect(res.status).toBe(500);
     expect(mockStudy.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /public-job-postings — 비로그인 공개 조회 (Phase 4)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("로그인 없이 목록을 조회하고 nextCursor 를 돌려준다", async () => {
+    vi.mocked(prisma.publicJobPosting.findMany).mockResolvedValue([] as never);
+
+    const res = await request(app).get("/public-job-postings?limit=5");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, data: [], nextCursor: null });
+    expect(vi.mocked(prisma.publicJobPosting.findMany).mock.calls[0]?.[0]).toMatchObject({ take: 6 });
+  });
+
+  it("limit 이 최댓값(50)을 넘으면 400 과 오류 목록을 돌려준다", async () => {
+    const res = await request(app).get("/public-job-postings?limit=51");
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.errors).toBeDefined();
+    expect(prisma.publicJobPosting.findMany).not.toHaveBeenCalled();
+  });
+
+  it("공개되지 않았거나 없는 공고 상세는 404 를 돌려준다", async () => {
+    vi.mocked(prisma.publicJobPosting.findFirst).mockResolvedValue(null as never);
+
+    const res = await request(app).get("/public-job-postings/missing-id");
+
+    expect(res.status).toBe(404);
+    expect(vi.mocked(prisma.publicJobPosting.findFirst).mock.calls[0]?.[0]).toMatchObject({
+      where: { id: "missing-id", isPublished: true },
+    });
   });
 });
