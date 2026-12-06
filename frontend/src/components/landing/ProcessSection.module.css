@@ -1,4 +1,5 @@
 .section {
+  word-break: keep-all;
   max-width: 1200px;
   margin: 0 auto;
   padding: var(--space-16) var(--space-6);
