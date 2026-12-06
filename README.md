@@ -811,7 +811,7 @@ npm run lint
 
 | 구분 | 테스트 파일 | 케이스 | 대상 |
 | --- | --- | --- | --- |
-| Backend | 23개 | 415개 | 서비스 유닛 테스트(auth·아이디 찾기·study·project·application·resume·ai·aiUsage·mockInterview·reminder·dashboard·sms·calendar·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) |
+| Backend | 24개 | 418개 | 서비스 유닛 테스트(auth·아이디 찾기·study·project·application·resume·ai·aiUsage·mockInterview·reminder·dashboard·sms·calendar·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) |
 | Frontend | 29개 | 333개 | cursor 목록 화면 (이력서·이력서 분석·AI 생성 기록: 더 보기·중복 제거·마지막 페이지·오류 재시도·빈 목록·전환 시 이전 기록 차단), 공통 `Modal` 포커스 유지·최신 `onClose` 호출, 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시, 모의 면접 화면(시작·답변·피드백·종료), 약관 자리 표시 화면 |
 
 - 커버리지(2026-12-06 재측정, statements 기준)
