@@ -28,7 +28,7 @@ export const generateInterviewQuestions = async (applicationId: string) => {
 };
 
 /** AI 기능 종류 (서버 AiFeature enum) */
-export type AiFeature = "COVER_LETTER" | "INTERVIEW_QUESTIONS" | "JOB_FIT" | "RESUME_ANALYSIS";
+export type AiFeature = "COVER_LETTER" | "INTERVIEW_QUESTIONS" | "JOB_FIT" | "RESUME_ANALYSIS" | "MOCK_INTERVIEW";
 
 export type AiUsage = {
   /** 기능별 하루 한도 */
@@ -58,5 +58,42 @@ export const deleteAiAnalysis = async (id: string) => {
 /** 지원 내역의 AI 생성 기록 (최신순). limit 을 주면 cursor 페이지네이션 */
 export const getAiAnalyses = async (applicationId: string, params: ListQuery = {}) => {
   const res = await api.get<ApiListResponse<AiAnalysis>>(`/ai/analyses/${applicationId}`, { params });
+  return res.data;
+};
+
+/** 모의 면접 턴: 질문 한 개와 그 답변·피드백. answer 는 답변 전에는 null */
+export type MockInterviewTurn = {
+  id: string;
+  seq: number;
+  question: string;
+  answer: string | null;
+  feedback: string | null;
+  createdAt: string;
+};
+
+export type MockInterviewSession = {
+  id: string;
+  status: "IN_PROGRESS" | "COMPLETED";
+  userId: string;
+  applicationId: string;
+  turns: MockInterviewTurn[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** 모의 면접 시작: 첫 질문을 만든다 (AI 한도 1회) */
+export const startMockInterview = async (applicationId: string) => {
+  const res = await api.post<ApiResponse<MockInterviewSession>>("/ai/mock-interviews", { applicationId });
+  return res.data;
+};
+
+export const getMockInterview = async (id: string) => {
+  const res = await api.get<ApiResponse<MockInterviewSession>>(`/ai/mock-interviews/${id}`);
+  return res.data;
+};
+
+/** 마지막 질문에 답변 → 피드백과 다음 질문 (AI 한도 1회). 마지막 질문이면 세션이 끝난다 */
+export const answerMockInterview = async (id: string, answer: string) => {
+  const res = await api.post<ApiResponse<MockInterviewSession>>(`/ai/mock-interviews/${id}/answers`, { answer });
   return res.data;
 };

@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  answerMockInterview,
+  startMockInterview,
   deleteAiAnalysis,
   generateCoverLetter,
   generateInterviewQuestions,
@@ -99,6 +101,38 @@ export const useDeleteAiAnalysis = (applicationId: string) => {
     },
     onError: (error) => {
       showToast(getErrorMessage(error, "삭제하지 못했습니다. 다시 시도해주세요."), "error");
+    },
+  });
+};
+
+/** 모의 면접 시작 (첫 질문). 성공·실패 모두 사용량을 다시 받는다 */
+export const useStartMockInterview = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+
+  return useMutation({
+    mutationFn: (applicationId: string) => startMockInterview(applicationId),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: AI_USAGE_QUERY_KEY });
+    },
+    onError: (error) => {
+      showToast(getErrorMessage(error, "모의 면접을 시작하지 못했습니다. 잠시 후 다시 시도해주세요."), "error");
+    },
+  });
+};
+
+/** 모의 면접 답변 제출 (피드백·다음 질문). 실패하면 화면의 답변 내용은 그대로 남는다 */
+export const useAnswerMockInterview = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+
+  return useMutation({
+    mutationFn: ({ id, answer }: { id: string; answer: string }) => answerMockInterview(id, answer),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: AI_USAGE_QUERY_KEY });
+    },
+    onError: (error) => {
+      showToast(getErrorMessage(error, "답변을 저장하지 못했습니다. 잠시 후 다시 시도해주세요."), "error");
     },
   });
 };

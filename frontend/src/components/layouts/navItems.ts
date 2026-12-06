@@ -27,6 +27,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: "/app/applications", label: "지원 현황", icon: "briefcase" },
       { to: "/app/resumes", label: "이력서", icon: "fileText" },
       { to: "/app/ai", label: "AI 도우미", icon: "sparkles" },
+      { to: "/app/mock-interview", label: "모의 면접", icon: "message" },
     ],
   },
   {

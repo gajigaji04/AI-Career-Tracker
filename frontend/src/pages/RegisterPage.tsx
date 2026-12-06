@@ -312,6 +312,15 @@ export default function RegisterPage() {
             로그인
           </Link>
         </p>
+        <p className={styles.footer}>
+          <Link to="/terms" className={styles.link}>
+            이용약관
+          </Link>
+          {" · "}
+          <Link to="/privacy" className={styles.link}>
+            개인정보처리방침
+          </Link>
+        </p>
       </div>
     </AuthLayout>
   );

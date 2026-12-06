@@ -1,0 +1,17 @@
+import { describe, it, expect } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import LegalPage from "../pages/LegalPage";
+
+describe("LegalPage (D1 자리 표시)", () => {
+  it("제목과 준비 중 안내를 보여준다", () => {
+    render(
+      <MemoryRouter>
+        <LegalPage title="이용약관" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("heading", { name: "이용약관" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("정식 이용약관 본문은 준비 중입니다.");
+  });
+});

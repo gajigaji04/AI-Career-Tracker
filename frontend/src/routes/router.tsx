@@ -23,6 +23,8 @@ const CalendarPage = lazy(() => import("../pages/CalendarPage"));
 const JobPostingsPage = lazy(() => import("../pages/JobPostingsPage"));
 const JobPostingDetailPage = lazy(() => import("../pages/JobPostingDetailPage"));
 const ProfilePage = lazy(() => import("../pages/ProfilePage"));
+const MockInterviewPage = lazy(() => import("../pages/MockInterviewPage"));
+const LegalPage = lazy(() => import("../pages/LegalPage"));
 
 const PageFallback = () => (
   <div
@@ -55,6 +57,9 @@ export const router = createBrowserRouter([
       { path: "/register", element: withSuspense(<RegisterPage />) },
     ],
   },
+  // 약관·개인정보처리방침 자리 표시 (로그인 없이 연다)
+  { path: "/terms", element: withSuspense(<LegalPage title="이용약관" />) },
+  { path: "/privacy", element: withSuspense(<LegalPage title="개인정보처리방침" />) },
   // 비밀번호 재설정·이메일 찾기는 로그인 상태와 관계없이 연다 (메일 링크로 들어올 수 있음)
   {
     path: "/forgot-password",
@@ -85,6 +90,7 @@ export const router = createBrowserRouter([
           { path: "applications", element: withSuspense(<ApplicationsPage />) },
           { path: "applications/:id", element: withSuspense(<ApplicationDetailPage />) },
           { path: "ai", element: withSuspense(<AIPage />) },
+          { path: "mock-interview", element: withSuspense(<MockInterviewPage />) },
           { path: "resumes", element: withSuspense(<ResumePage />) },
           { path: "profile", element: withSuspense(<ProfilePage />) },
         ],

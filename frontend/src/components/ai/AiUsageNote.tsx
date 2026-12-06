@@ -7,6 +7,7 @@ const FEATURE_LABELS: Record<AiFeature, string> = {
   INTERVIEW_QUESTIONS: "면접 질문",
   JOB_FIT: "공고 적합도",
   RESUME_ANALYSIS: "이력서 분석",
+  MOCK_INTERVIEW: "모의 면접",
 };
 
 type AiUsageNoteProps = {
