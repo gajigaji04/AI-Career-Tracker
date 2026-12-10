@@ -465,9 +465,11 @@ describe("약관 재동의·내 데이터 내보내기 (D1)", () => {
     mockUser.findUnique.mockImplementation(((args: { select?: Record<string, unknown> }) =>
       Promise.resolve(args.select && "studies" in args.select ? exportRow : fakeUser)) as never);
 
-    const res = await request(app).get("/auth/me/export").set("Cookie", auth());
+    const res = await request(app).get("/auth/me/export").set("Cookie", auth()).set("Origin", "http://localhost:5173");
 
     expect(res.status).toBe(200);
+    // 다른 Origin 의 프론트가 파일 이름을 읽을 수 있어야 한다
+    expect(res.headers["access-control-expose-headers"]).toBe("Content-Disposition");
     expect(res.headers["content-disposition"]).toMatch(/^attachment; filename="careerhub-export-\d{8}\.json"$/);
     expect(res.headers["cache-control"]).toBe("no-store");
     expect(res.body.profile).toEqual({ id: fakeUser.id, email: fakeUser.email, name: fakeUser.name });

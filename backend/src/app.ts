@@ -41,6 +41,8 @@ app.use(
       callback(null, !origin || allowedOrigins.includes(origin));
     },
     credentials: true,
+    // 내 데이터 내보내기 파일 이름을 프론트가 읽을 수 있게 노출 (다른 Origin 일 때 기본으로 숨겨짐)
+    exposedHeaders: ["Content-Disposition"],
   }),
 );
 app.use(cookieParser());
