@@ -56,7 +56,8 @@ async function openFirstResult(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole("combobox", { name: "지원 내역 선택" });
   await user.selectOptions(screen.getByRole("combobox", { name: "지원 내역 선택" }), "app-1");
   await user.click(await screen.findByRole("button", { name: /AI 원본 글입니다/ }));
-  return screen.findByRole("group", { name: "표시할 본문" }).catch(() => null);
+  // 결과가 열리면 항상 보이는 "편집" 버튼을 기다린다 (편집본이 있을 때만 생기는 요소를 기다리면 제한 시간까지 멈춤)
+  await screen.findByRole("button", { name: "편집" });
 }
 
 describe("AIPage - AI 결과 편집·삭제·공고 반영 (B4)", () => {
