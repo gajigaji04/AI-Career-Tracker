@@ -7,6 +7,7 @@ import { answerMockInterviewSchema, startMockInterviewSchema } from "../validati
 import {
   answerMockInterviewController,
   getMockInterviewController,
+  listMockInterviewsController,
   startMockInterviewController,
 } from "../controllers/mockInterview.controller";
 import {
@@ -286,6 +287,37 @@ router.delete("/analyses/:id", deleteAiAnalysisController);
  *         description: 인증 필요
  */
 router.post("/mock-interviews", aiLimiter, validate(startMockInterviewSchema), startMockInterviewController);
+
+/**
+ * @swagger
+ * /ai/mock-interviews:
+ *   get:
+ *     summary: 내 모의 면접 세션 목록 (최근 시작 순, 턴 본문 제외)
+ *     tags: [AI]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: 이전 응답의 nextCursor
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *         description: 없으면 전체
+ *     responses:
+ *       200:
+ *         description: "{ data: [{ id, status, createdAt, updatedAt, applicationId, application: { companyName, position }, questionCount }], nextCursor }"
+ *       400:
+ *         description: 잘못된 cursor·limit
+ *       401:
+ *         description: 인증 필요
+ */
+router.get("/mock-interviews", listMockInterviewsController);
 
 /**
  * @swagger

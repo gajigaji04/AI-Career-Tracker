@@ -1,8 +1,11 @@
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import { buildCandidateBlock, sanitizeForPrompt } from "./promptContext";
 import { buildApplicationMessages, findOwnedApplication, meteredCompletion, ownPostingOf, type ChatMessage } from "./ai.service";
+import { takeFor, toPage } from "./pagination";
+import type { PageListQuery } from "../validations/listQuery";
 
 /** 한 세션의 질문 수 상한. 마지막 질문에 답하면 세션이 끝난다 */
 export const MOCK_INTERVIEW_MAX_QUESTIONS = 5;
@@ -81,6 +84,42 @@ export const startMockInterview = async (userId: string, applicationId: string) 
     data: { userId, applicationId, turns: { create: { seq: 1, question } } },
     include: sessionInclude,
   });
+};
+
+/** 목록 항목: 턴 본문은 빼고 지원 회사·포지션과 질문 수만 */
+const listSelect = {
+  id: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+  applicationId: true,
+  application: { select: { companyName: true, position: true } },
+  _count: { select: { turns: true } },
+} as const;
+
+/**
+ * 내 모의 면접 세션 목록 (최근 시작 순). 새로고침 뒤에도 진행 중인 세션을 다시 열 수 있게 한다.
+ * 정렬은 createdAt desc → id desc, 인덱스 (userId, createdAt, id).
+ */
+export const listMockInterviews = async (userId: string, query: PageListQuery = {}) => {
+  const conditions: Prisma.MockInterviewSessionWhereInput[] = [];
+  if (query.cursor) {
+    const { value, id } = query.cursor;
+    conditions.push({ OR: [{ createdAt: { lt: value } }, { createdAt: value, id: { lt: id } }] });
+  }
+
+  const rows = await prisma.mockInterviewSession.findMany({
+    where: { userId, AND: conditions },
+    select: listSelect,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...takeFor(query.limit),
+  });
+
+  const page = toPage(rows, query.limit, (row) => row.createdAt);
+  return {
+    items: page.items.map(({ _count, ...row }) => ({ ...row, questionCount: _count.turns })),
+    nextCursor: page.nextCursor,
+  };
 };
 
 export const getMockInterview = async (userId: string, id: string) => {

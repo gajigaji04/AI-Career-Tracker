@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   answerMockInterview,
+  getMockInterview,
+  getMockInterviews,
   startMockInterview,
   deleteAiAnalysis,
   generateCoverLetter,
@@ -105,6 +107,25 @@ export const useDeleteAiAnalysis = (applicationId: string) => {
   });
 };
 
+/** 모의 면접 세션 목록 키. 시작·답변이 성공하면 무효화한다 (상태·질문 수가 바뀜) */
+export const MOCK_INTERVIEWS_QUERY_KEY = ["mock-interviews"] as const;
+
+/** 내 모의 면접 세션 목록 ("더 보기" 페이지네이션) */
+export const useMockInterviews = () =>
+  useCursorList(MOCK_INTERVIEWS_QUERY_KEY, (query) => getMockInterviews(query), {});
+
+/** 지난 세션 열기 (질문·답변·피드백 전체를 받는다) */
+export const useOpenMockInterview = () => {
+  const { showToast } = useToast();
+
+  return useMutation({
+    mutationFn: (id: string) => getMockInterview(id),
+    onError: (error) => {
+      showToast(getErrorMessage(error, "모의 면접을 불러오지 못했습니다. 다시 시도해주세요."), "error");
+    },
+  });
+};
+
 /** 모의 면접 시작 (첫 질문). 성공·실패 모두 사용량을 다시 받는다 */
 export const useStartMockInterview = () => {
   const queryClient = useQueryClient();
@@ -112,6 +133,9 @@ export const useStartMockInterview = () => {
 
   return useMutation({
     mutationFn: (applicationId: string) => startMockInterview(applicationId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: MOCK_INTERVIEWS_QUERY_KEY });
+    },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: AI_USAGE_QUERY_KEY });
     },
@@ -128,6 +152,9 @@ export const useAnswerMockInterview = () => {
 
   return useMutation({
     mutationFn: ({ id, answer }: { id: string; answer: string }) => answerMockInterview(id, answer),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: MOCK_INTERVIEWS_QUERY_KEY });
+    },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: AI_USAGE_QUERY_KEY });
     },

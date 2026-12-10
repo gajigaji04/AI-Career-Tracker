@@ -87,6 +87,23 @@ export const startMockInterview = async (applicationId: string) => {
   return res.data;
 };
 
+/** 세션 목록 항목: 턴 본문 없이 지원 회사·포지션과 질문 수 */
+export type MockInterviewListItem = {
+  id: string;
+  status: MockInterviewSession["status"];
+  applicationId: string;
+  application: { companyName: string; position: string };
+  questionCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** 내 모의 면접 세션 목록 (최근 시작 순, cursor 페이지) */
+export const getMockInterviews = async (params: ListQuery = {}) => {
+  const res = await api.get<ApiListResponse<MockInterviewListItem>>("/ai/mock-interviews", { params });
+  return res.data;
+};
+
 export const getMockInterview = async (id: string) => {
   const res = await api.get<ApiResponse<MockInterviewSession>>(`/ai/mock-interviews/${id}`);
   return res.data;

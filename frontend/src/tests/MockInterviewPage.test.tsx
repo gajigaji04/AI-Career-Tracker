@@ -67,10 +67,59 @@ describe("MockInterviewPage (B6)", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(applicationApi.getApplications).mockResolvedValue({ success: true, data: [APPLICATION], nextCursor: null } as never);
+    vi.mocked(aiApi.getMockInterviews).mockResolvedValue({ success: true, data: [], nextCursor: null } as never);
     vi.mocked(aiApi.getAiUsage).mockResolvedValue({
       success: true,
       data: { limit: 10, resetsAt: "2026-12-07T00:00:00+09:00", features: [{ feature: "MOCK_INTERVIEW", used: 0, remaining: 10 }] },
     } as never);
+  });
+
+  it("지난 세션 목록을 limit 과 함께 받고, 진행 중인 세션을 열어 이어서 답할 수 있다", async () => {
+    vi.mocked(aiApi.getMockInterviews).mockResolvedValue({
+      success: true,
+      data: [
+        {
+          id: "s-1",
+          status: "IN_PROGRESS",
+          applicationId: "app-1",
+          application: { companyName: "카카오", position: "백엔드 개발자" },
+          questionCount: 2,
+          createdAt: "2026-12-06T03:00:00.000Z",
+          updatedAt: "2026-12-06T03:00:00.000Z",
+        },
+      ],
+      nextCursor: null,
+    } as never);
+    vi.mocked(aiApi.getMockInterview).mockResolvedValue({
+      success: true,
+      data: session([turn(1, "자기소개 해주세요.", "저는...", "좋아요."), turn(2, "가장 어려웠던 장애는?")]),
+    } as never);
+    const user = userEvent.setup();
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "지난 모의 면접 목록" });
+    expect(list).toHaveTextContent("카카오 · 백엔드 개발자");
+    expect(list).toHaveTextContent("진행 중");
+    expect(list).toHaveTextContent("질문 2/5");
+    expect(vi.mocked(aiApi.getMockInterviews).mock.calls[0]![0]).toEqual({ limit: 20 });
+
+    await user.click(screen.getByRole("button", { name: "이어하기" }));
+
+    expect(await screen.findByText("가장 어려웠던 장애는?")).toBeInTheDocument();
+    expect(vi.mocked(aiApi.getMockInterview)).toHaveBeenCalledWith("s-1");
+    expect(screen.getByRole("combobox", { name: "지원 내역 선택" })).toHaveValue("app-1");
+    expect(screen.getByLabelText("답변")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "보는 중" })).toBeDisabled();
+  });
+
+  it("세션 목록이 비어 있으면 안내하고, 목록 조회가 실패하면 다시 시도할 수 있다", async () => {
+    vi.mocked(aiApi.getMockInterviews).mockRejectedValueOnce(new Error("network"));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "다시 시도" }));
+
+    expect(await screen.findByText("아직 진행한 모의 면접이 없습니다")).toBeInTheDocument();
   });
 
   it("지원 내역이 없으면 지원 현황으로 안내한다", async () => {

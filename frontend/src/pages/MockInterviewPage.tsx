@@ -1,21 +1,32 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useApplication } from "../hooks/useApplication";
-import { useAnswerMockInterview, useStartMockInterview } from "../hooks/useAI";
+import {
+  useAnswerMockInterview,
+  useMockInterviews,
+  useOpenMockInterview,
+  useStartMockInterview,
+} from "../hooks/useAI";
+import { flattenPages } from "../hooks/useCursorList";
 import AiUsageNote from "../components/ai/AiUsageNote";
+import Badge from "../components/common/Badge";
 import Button from "../components/common/Button";
 import Card from "../components/common/Card";
 import EmptyState from "../components/common/EmptyState";
 import Icon from "../components/common/Icon";
+import LoadMore from "../components/common/LoadMore";
 import PageHeader from "../components/common/PageHeader";
 import PageState from "../components/common/PageState";
 import Select from "../components/common/Select";
 import Textarea from "../components/common/Textarea";
 import type { Application } from "../api/application";
 import type { MockInterviewSession } from "../api/ai";
+import { formatShortDate, toDateKey } from "../utils/date";
 import styles from "./MockInterviewPage.module.css";
 
 const ANSWER_MAX = 3000;
+/** 한 세션의 질문 수 상한 (서버 MOCK_INTERVIEW_MAX_QUESTIONS 와 같음) */
+const MAX_QUESTIONS = 5;
 
 export default function MockInterviewPage() {
   const { data: appData, isLoading, isError, refetch } = useApplication();
@@ -25,6 +36,9 @@ export default function MockInterviewPage() {
 
   const startMutation = useStartMockInterview();
   const answerMutation = useAnswerMockInterview();
+  const openMutation = useOpenMockInterview();
+  const history = useMockInterviews();
+  const sessions = useMemo(() => flattenPages(history.data), [history.data]);
 
   const applications: Application[] = appData?.data ?? [];
   const selectedApp = applications.find((app) => app.id === applicationId);
@@ -60,6 +74,17 @@ export default function MockInterviewPage() {
   const resetSession = () => {
     setSession(null);
     setAnswer("");
+  };
+
+  // 지난 세션 열기: 진행 중이면 이어서 답할 수 있고, 끝난 세션은 기록을 다시 본다
+  const handleOpen = (id: string) => {
+    openMutation.mutate(id, {
+      onSuccess: (res) => {
+        setSession(res.data);
+        setApplicationId(res.data.applicationId);
+        setAnswer("");
+      },
+    });
   };
 
   return (
@@ -106,7 +131,7 @@ export default function MockInterviewPage() {
               )}
               {session && (
                 <p className={styles.hint}>
-                  진행 중인 면접을 바꾸려면 "새 모의 면접"을 먼저 누르세요. 지금은 이전 세션 목록을 불러오지 않아서 새로고침하면 진행 중인 면접은 화면에서 사라집니다.
+                  다른 지원 내역으로 바꾸려면 "새 모의 면접"을 누르세요. 진행 중인 면접은 아래 "지난 모의 면접"에서 언제든 이어서 할 수 있습니다.
                 </p>
               )}
             </Card>
@@ -114,7 +139,7 @@ export default function MockInterviewPage() {
             <Card
               title="2. 면접 진행"
               action={
-                session && session.status === "COMPLETED" ? null : !session ? (
+                !session ? (
                   <Button
                     size="sm"
                     icon="sparkles"
@@ -123,6 +148,10 @@ export default function MockInterviewPage() {
                     loading={startMutation.isPending}
                   >
                     면접 시작
+                  </Button>
+                ) : session.status === "IN_PROGRESS" ? (
+                  <Button size="sm" variant="secondary" onClick={resetSession} disabled={answerMutation.isPending}>
+                    새 모의 면접
                   </Button>
                 ) : null
               }
@@ -191,6 +220,62 @@ export default function MockInterviewPage() {
                   </Button>
                 </div>
               )}
+            </Card>
+
+            <Card title="지난 모의 면접" padding="none">
+              <PageState
+                isLoading={history.isLoading}
+                isError={history.isError && !history.isFetchNextPageError}
+                onRetry={() => void history.refetch()}
+              >
+                {sessions.length === 0 ? (
+                  <EmptyState
+                    icon="message"
+                    title="아직 진행한 모의 면접이 없습니다"
+                    message="면접을 시작하면 여기에 기록이 남고, 진행 중인 면접은 이어서 할 수 있습니다."
+                  />
+                ) : (
+                  <>
+                    <ul className={styles.sessionList} aria-label="지난 모의 면접 목록">
+                      {sessions.map((item) => {
+                        const isCurrent = session?.id === item.id;
+                        const inProgress = item.status === "IN_PROGRESS";
+                        return (
+                          <li key={item.id} className={styles.sessionItem}>
+                            <div className={styles.sessionInfo}>
+                              <p className={styles.sessionTitle}>
+                                {item.application.companyName} · {item.application.position}
+                              </p>
+                              <p className={styles.sessionMeta}>
+                                <Badge tone={inProgress ? "primary" : "success"}>{inProgress ? "진행 중" : "완료"}</Badge>
+                                <span className="num">
+                                  질문 {item.questionCount}/{MAX_QUESTIONS}
+                                </span>
+                                <span className="num">{formatShortDate(toDateKey(item.createdAt))}</span>
+                              </p>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={isCurrent || openMutation.isPending || answerMutation.isPending}
+                              loading={openMutation.isPending && openMutation.variables === item.id}
+                              onClick={() => handleOpen(item.id)}
+                            >
+                              {isCurrent ? "보는 중" : inProgress ? "이어하기" : "다시 보기"}
+                            </Button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <LoadMore
+                      hasNextPage={history.hasNextPage}
+                      isFetchingNextPage={history.isFetchingNextPage}
+                      isError={history.isFetchNextPageError}
+                      onLoadMore={() => void history.fetchNextPage()}
+                    />
+                  </>
+                )}
+              </PageState>
             </Card>
 
             <AiUsageNote features={["MOCK_INTERVIEW"]} />

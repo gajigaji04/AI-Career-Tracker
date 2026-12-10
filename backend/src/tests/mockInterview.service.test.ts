@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const db = vi.hoisted(() => {
   const mock: Record<string, any> = {
-    mockInterviewSession: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), findUniqueOrThrow: vi.fn() },
+    mockInterviewSession: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), findUniqueOrThrow: vi.fn() },
     mockInterviewTurn: { updateMany: vi.fn(), update: vi.fn(), create: vi.fn() },
   };
   mock.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(mock));
@@ -29,7 +29,13 @@ vi.mock("../services/promptContext", async (importOriginal) => {
 });
 
 import { meteredCompletion, findOwnedApplication } from "../services/ai.service";
-import { startMockInterview, answerMockInterview, MOCK_INTERVIEW_MAX_QUESTIONS } from "../services/mockInterview.service";
+import {
+  startMockInterview,
+  answerMockInterview,
+  listMockInterviews,
+  MOCK_INTERVIEW_MAX_QUESTIONS,
+} from "../services/mockInterview.service";
+import { decodeCursor, encodeCursor } from "../services/pagination";
 import { AppError } from "../errors/AppError";
 
 const mockAi = vi.mocked(meteredCompletion);
@@ -57,6 +63,59 @@ const catchError = async (promise: Promise<unknown>) => {
   }
   throw new Error("expected rejection");
 };
+
+describe("listMockInterviews()", () => {
+  const row = (id: string, createdAt: string, turns: number) => ({
+    id,
+    status: "IN_PROGRESS",
+    createdAt: new Date(createdAt),
+    updatedAt: new Date(createdAt),
+    applicationId: "app-1",
+    application: { companyName: "회사A", position: "백엔드" },
+    _count: { turns },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("본인 세션만 최근 시작 순으로 조회하고, 턴 수를 questionCount 로 돌려준다", async () => {
+    session.findMany.mockResolvedValue([row("s-2", "2026-12-10T01:00:00Z", 3), row("s-1", "2026-12-09T01:00:00Z", 5)] as never);
+
+    const page = await listMockInterviews("user-1");
+
+    const args = session.findMany.mock.calls[0]![0];
+    expect(args.where).toEqual({ userId: "user-1", AND: [] });
+    expect(args.orderBy).toEqual([{ createdAt: "desc" }, { id: "desc" }]);
+    expect(args).not.toHaveProperty("take");
+    expect(args.select).not.toHaveProperty("turns");
+    expect(page.nextCursor).toBeNull();
+    expect(page.items[0]).toEqual({
+      id: "s-2",
+      status: "IN_PROGRESS",
+      createdAt: new Date("2026-12-10T01:00:00Z"),
+      updatedAt: new Date("2026-12-10T01:00:00Z"),
+      applicationId: "app-1",
+      application: { companyName: "회사A", position: "백엔드" },
+      questionCount: 3,
+    });
+  });
+
+  it("limit 이 있으면 하나 더 조회해 nextCursor 를 만들고, cursor 는 (createdAt, id) 경계 조건이 된다", async () => {
+    session.findMany.mockResolvedValue([row("s-3", "2026-12-10T01:00:00Z", 1), row("s-2", "2026-12-09T01:00:00Z", 1)] as never);
+    const cursor = decodeCursor(encodeCursor(new Date("2026-12-11T00:00:00Z"), "s-9"))!;
+
+    const page = await listMockInterviews("user-1", { limit: 1, cursor });
+
+    const args = session.findMany.mock.calls[0]![0];
+    expect(args.take).toBe(2);
+    expect(args.where.AND).toEqual([
+      { OR: [{ createdAt: { lt: cursor.value } }, { createdAt: cursor.value, id: { lt: "s-9" } }] },
+    ]);
+    expect(page.items.map((item) => item.id)).toEqual(["s-3"]);
+    expect(decodeCursor(page.nextCursor!)).toEqual({ value: new Date("2026-12-10T01:00:00Z"), id: "s-3" });
+  });
+});
 
 describe("startMockInterview()", () => {
   beforeEach(() => {
