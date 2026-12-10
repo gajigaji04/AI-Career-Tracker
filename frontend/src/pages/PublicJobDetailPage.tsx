@@ -57,67 +57,69 @@ function JobDetail({ job }: { job: PublicJobDetail }) {
   const closed = deadline === "마감";
 
   return (
-    <Card as="article" padding="md" className={styles.article}>
-      {isSample && (
-        <p className={styles.sampleNotice} role="note">
-          <Icon name="info" size={16} />
-          샘플 데이터입니다. 가상의 회사이며 실제 기업의 채용 공고가 아닙니다.
-        </p>
-      )}
+    <Card as="article" padding="md">
+      <div className={styles.article}>
+        {isSample && (
+          <p className={styles.sampleNotice} role="note">
+            <Icon name="info" size={16} />
+            샘플 데이터입니다. 가상의 회사이며 실제 기업의 채용 공고가 아닙니다.
+          </p>
+        )}
 
-      <header className={styles.header}>
-        <p className={styles.company}>{job.companyName}</p>
-        <h1 className={styles.title}>{job.position}</h1>
-        <div className={styles.badges}>
-          <Badge tone={closed ? "neutral" : "primary"}>{deadline}</Badge>
-          {job.employmentType && <Badge tone="info">{EMPLOYMENT_LABEL[job.employmentType]}</Badge>}
-        </div>
-      </header>
+        <header className={styles.header}>
+          <p className={styles.company}>{job.companyName}</p>
+          <h1 className={styles.title}>{job.position}</h1>
+          <div className={styles.badges}>
+            <Badge tone={closed ? "neutral" : "primary"}>{deadline}</Badge>
+            {job.employmentType && <Badge tone="info">{EMPLOYMENT_LABEL[job.employmentType]}</Badge>}
+          </div>
+        </header>
 
-      <dl className={styles.facts}>
-        <div>
-          <dt>지역</dt>
-          <dd>{job.region ?? "미정"}</dd>
-        </div>
-        <div>
-          <dt>경력</dt>
-          <dd>{careerText(job.careerMin, job.careerMax)}</dd>
-        </div>
-        <div>
-          <dt>마감일</dt>
-          <dd>{job.deadlineAt ? formatDateLabel(toDateKey(job.deadlineAt)) : "상시 채용"}</dd>
-        </div>
-        {job.sourceName && (
+        <dl className={styles.facts}>
           <div>
-            <dt>출처</dt>
-            <dd>{job.sourceName}</dd>
+            <dt>지역</dt>
+            <dd>{job.region ?? "미정"}</dd>
+          </div>
+          <div>
+            <dt>경력</dt>
+            <dd>{careerText(job.careerMin, job.careerMax)}</dd>
+          </div>
+          <div>
+            <dt>마감일</dt>
+            <dd>{job.deadlineAt ? formatDateLabel(toDateKey(job.deadlineAt)) : "상시 채용"}</dd>
+          </div>
+          {job.sourceName && (
+            <div>
+              <dt>출처</dt>
+              <dd>{job.sourceName}</dd>
+            </div>
+          )}
+        </dl>
+
+        {job.techStacks.length > 0 && (
+          <div className={styles.stacks} aria-label="기술 스택">
+            {job.techStacks.map((stack) => (
+              <span key={stack} className={styles.stack}>
+                {stack}
+              </span>
+            ))}
           </div>
         )}
-      </dl>
 
-      {job.techStacks.length > 0 && (
-        <div className={styles.stacks} aria-label="기술 스택">
-          {job.techStacks.map((stack) => (
-            <span key={stack} className={styles.stack}>
-              {stack}
-            </span>
-          ))}
-        </div>
-      )}
+        <section className={styles.section} aria-labelledby="job-content-title">
+          <h2 id="job-content-title" className={styles.sectionTitle}>
+            공고 내용
+          </h2>
+          <p className={styles.content}>{job.content}</p>
+        </section>
 
-      <section className={styles.section} aria-labelledby="job-content-title">
-        <h2 id="job-content-title" className={styles.sectionTitle}>
-          공고 내용
-        </h2>
-        <p className={styles.content}>{job.content}</p>
-      </section>
-
-      {job.url && (
-        <a href={job.url} target="_blank" rel="noopener noreferrer" className={styles.external}>
-          원문 보기
-          <Icon name="externalLink" size={16} />
-        </a>
-      )}
+        {job.url && (
+          <a href={job.url} target="_blank" rel="noopener noreferrer" className={styles.external}>
+            원문 보기
+            <Icon name="externalLink" size={16} />
+          </a>
+        )}
+      </div>
     </Card>
   );
 }

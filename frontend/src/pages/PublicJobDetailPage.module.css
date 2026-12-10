@@ -22,6 +22,7 @@
   color: var(--color-primary);
 }
 
+/* Card 는 children 을 body div 로 감싸므로 간격은 안쪽 div 에 준다 */
 .article {
   display: flex;
   flex-direction: column;

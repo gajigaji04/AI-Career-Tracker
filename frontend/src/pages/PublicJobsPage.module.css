@@ -16,7 +16,8 @@
   gap: var(--space-3);
 }
 
-.row:last-of-type {
+/* 고용 형태·경력 선택 줄은 1:1 */
+.rowEven {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
@@ -181,7 +182,7 @@
 
 @media (max-width: 768px) {
   .row,
-  .row:last-of-type {
+  .rowEven {
     grid-template-columns: minmax(0, 1fr);
   }
 

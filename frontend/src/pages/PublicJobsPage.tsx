@@ -137,75 +137,77 @@ export default function PublicJobsPage() {
         description="회사명·직무·본문 키워드로 찾고, 지역·고용 형태·경력·기술 스택으로 좁힐 수 있습니다. 샘플 데이터는 가상의 회사입니다."
       />
 
-      <Card padding="md" className={styles.toolbar}>
-        <div className={styles.row}>
-          <Input
-            aria-label="공고 키워드 검색"
-            placeholder="회사명, 직무, 본문 키워드"
-            icon="search"
-            value={keywordDraft}
-            onChange={(event) => setKeywordDraft(event.target.value)}
-          />
-          <Input
-            aria-label="지역 (정확히 일치)"
-            placeholder="지역 (예: 서울 강남구)"
-            value={regionDraft}
-            onChange={(event) => setRegionDraft(event.target.value)}
-          />
-        </div>
-
-        <div className={styles.row}>
-          <Select
-            aria-label="고용 형태"
-            options={EMPLOYMENT_OPTIONS}
-            value={filters.employmentType ?? ""}
-            onChange={(event) => setParam("employmentType", event.target.value)}
-          />
-          <Select
-            aria-label="경력"
-            options={CAREER_OPTIONS}
-            value={filters.career ?? ""}
-            onChange={(event) => setParam("career", event.target.value)}
-          />
-        </div>
-
-        <div className={styles.stackRow} role="group" aria-label="기술 스택">
-          {PUBLIC_JOB_STACK_FILTERS.map((stack) => {
-            const pressed = filters.stack?.includes(stack) ?? false;
-            return (
-              <button
-                key={stack}
-                type="button"
-                aria-pressed={pressed}
-                className={`${styles.chip} ${pressed ? styles.chipOn : ""}`}
-                onClick={() => toggleStack(stack)}
-              >
-                {stack}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className={styles.footerRow}>
-          <div className={styles.checks}>
-            <label className={styles.check}>
-              <input type="checkbox" checked={filters.closed ?? false} onChange={(e) => setFlag("closed", e.target.checked)} />
-              마감된 공고 포함
-            </label>
-            <label className={styles.check}>
-              <input
-                type="checkbox"
-                checked={filters.deadlineSoon ?? false}
-                onChange={(e) => setFlag("deadlineSoon", e.target.checked)}
-              />
-              7일 안에 마감
-            </label>
+      <Card padding="md">
+        <div className={styles.toolbar}>
+          <div className={styles.row}>
+            <Input
+              aria-label="공고 키워드 검색"
+              placeholder="회사명, 직무, 본문 키워드"
+              icon="search"
+              value={keywordDraft}
+              onChange={(event) => setKeywordDraft(event.target.value)}
+            />
+            <Input
+              aria-label="지역 (정확히 일치)"
+              placeholder="지역 (예: 서울 강남구)"
+              value={regionDraft}
+              onChange={(event) => setRegionDraft(event.target.value)}
+            />
           </div>
-          {filtered && (
-            <Button variant="ghost" size="sm" icon="refresh" onClick={resetFilters}>
-              필터 초기화
-            </Button>
-          )}
+
+          <div className={`${styles.row} ${styles.rowEven}`}>
+            <Select
+              aria-label="고용 형태"
+              options={EMPLOYMENT_OPTIONS}
+              value={filters.employmentType ?? ""}
+              onChange={(event) => setParam("employmentType", event.target.value)}
+            />
+            <Select
+              aria-label="경력"
+              options={CAREER_OPTIONS}
+              value={filters.career ?? ""}
+              onChange={(event) => setParam("career", event.target.value)}
+            />
+          </div>
+
+          <div className={styles.stackRow} role="group" aria-label="기술 스택">
+            {PUBLIC_JOB_STACK_FILTERS.map((stack) => {
+              const pressed = filters.stack?.includes(stack) ?? false;
+              return (
+                <button
+                  key={stack}
+                  type="button"
+                  aria-pressed={pressed}
+                  className={`${styles.chip} ${pressed ? styles.chipOn : ""}`}
+                  onClick={() => toggleStack(stack)}
+                >
+                  {stack}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className={styles.footerRow}>
+            <div className={styles.checks}>
+              <label className={styles.check}>
+                <input type="checkbox" checked={filters.closed ?? false} onChange={(e) => setFlag("closed", e.target.checked)} />
+                마감된 공고 포함
+              </label>
+              <label className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={filters.deadlineSoon ?? false}
+                  onChange={(e) => setFlag("deadlineSoon", e.target.checked)}
+                />
+                7일 안에 마감
+              </label>
+            </div>
+            {filtered && (
+              <Button variant="ghost" size="sm" icon="refresh" onClick={resetFilters}>
+                필터 초기화
+              </Button>
+            )}
+          </div>
         </div>
       </Card>
 
