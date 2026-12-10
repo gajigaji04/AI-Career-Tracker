@@ -33,6 +33,8 @@ const registerSchema = z
     experienceLevel: z.string().optional(),
     yearsOfExperience: z.string().optional(),
     interestedStack: z.array(z.string()).max(PROFILE_STACK_MAX).optional(),
+    agreeTerms: z.boolean().refine((value) => value, "이용약관에 동의해주세요."),
+    agreePrivacy: z.boolean().refine((value) => value, "개인정보처리방침에 동의해주세요."),
   })
   .refine((data) => data.password === data.passwordConfirm, {
     message: "비밀번호가 일치하지 않습니다.",
@@ -82,7 +84,7 @@ export default function RegisterPage() {
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { interestedStack: [] },
+    defaultValues: { interestedStack: [], agreeTerms: false, agreePrivacy: false },
   });
 
   const password = watch("password") ?? "";
@@ -106,6 +108,9 @@ export default function RegisterPage() {
           ? Number(values.yearsOfExperience)
           : undefined,
         interestedStack: values.interestedStack,
+        // 스키마에서 둘 다 true 인지 확인했다
+        agreeTerms: true,
+        agreePrivacy: true,
       });
       navigate("/login", { state: { registered: true } });
     } catch {
@@ -292,6 +297,45 @@ export default function RegisterPage() {
                 <StackPicker value={field.value ?? []} onChange={field.onChange} max={PROFILE_STACK_MAX} />
               )}
             />
+          </fieldset>
+
+          {/* ── 4. 약관 동의 (필수) ── */}
+          <fieldset className={styles.section}>
+            <legend className={styles.sectionTitle}>
+              <span className={`${styles.sectionStep} num`}>4</span>
+              약관 동의
+            </legend>
+
+            <div className={styles.agreements}>
+              <div className={styles.agreement}>
+                <label className={styles.checkRow}>
+                  <input type="checkbox" className={styles.checkbox} {...register("agreeTerms")} />
+                  <span>[필수] 이용약관에 동의합니다</span>
+                </label>
+                <Link to="/terms" target="_blank" rel="noopener noreferrer" className={styles.link}>
+                  보기 <span className="sr-only">(이용약관, 새 창)</span>
+                </Link>
+              </div>
+              {errors.agreeTerms && (
+                <p className={styles.fieldError} role="alert">
+                  {errors.agreeTerms.message}
+                </p>
+              )}
+              <div className={styles.agreement}>
+                <label className={styles.checkRow}>
+                  <input type="checkbox" className={styles.checkbox} {...register("agreePrivacy")} />
+                  <span>[필수] 개인정보처리방침에 동의합니다</span>
+                </label>
+                <Link to="/privacy" target="_blank" rel="noopener noreferrer" className={styles.link}>
+                  보기 <span className="sr-only">(개인정보처리방침, 새 창)</span>
+                </Link>
+              </div>
+              {errors.agreePrivacy && (
+                <p className={styles.fieldError} role="alert">
+                  {errors.agreePrivacy.message}
+                </p>
+              )}
+            </div>
           </fieldset>
 
           {submitError && (

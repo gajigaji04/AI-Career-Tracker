@@ -28,6 +28,8 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>, overrides
   email?: string;
   password?: string;
   passwordConfirm?: string;
+  /** false 면 약관 동의를 체크하지 않는다 */
+  agree?: boolean;
 }) {
   await user.type(
     screen.getByPlaceholderText("example@email.com"),
@@ -43,6 +45,10 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>, overrides
   );
   await user.type(screen.getByPlaceholderText("홍길동"), "테스터");
   await user.type(screen.getByPlaceholderText("다른 사용자에게 보일 이름"), "닉네임");
+  if (overrides?.agree !== false) {
+    await user.click(screen.getByLabelText("[필수] 이용약관에 동의합니다"));
+    await user.click(screen.getByLabelText("[필수] 개인정보처리방침에 동의합니다"));
+  }
 }
 
 // 입력 칸이 많아 테스트 하나가 1초 넘게 걸린다. 전체 병렬 실행 때 기본 5초를 넘기지 않게 늘린다
@@ -102,10 +108,25 @@ describe("RegisterPage - 유효성 검증", { timeout: SLOW_FORM_TIMEOUT }, () =
           email: "test@example.com",
           name: "테스터",
           nickname: "닉네임",
+          agreeTerms: true,
+          agreePrivacy: true,
         }),
       ),
     );
     expect(mockNavigate).toHaveBeenCalledWith("/login", { state: { registered: true } });
+  });
+
+  it("필수 약관에 동의하지 않으면 안내를 보여주고 API를 호출하지 않는다 (D1)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await fillValidForm(user, { agree: false });
+    await user.click(screen.getByLabelText("[필수] 이용약관에 동의합니다"));
+    await user.click(screen.getByRole("button", { name: "회원가입" }));
+
+    expect(await screen.findByText("개인정보처리방침에 동의해주세요.")).toBeInTheDocument();
+    expect(screen.queryByText("이용약관에 동의해주세요.")).not.toBeInTheDocument();
+    expect(authApi.register).not.toHaveBeenCalled();
   });
 
   it("API가 실패하면(이메일 중복 등) 에러 메시지를 보여준다", async () => {

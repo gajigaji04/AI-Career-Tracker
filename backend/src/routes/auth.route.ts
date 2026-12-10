@@ -13,6 +13,7 @@ import {
   updateProfileSchema,
   changePasswordSchema,
   deleteAccountSchema,
+  consentSchema,
 } from "../validations/auth.validation";
 
 const router = Router();
@@ -39,6 +40,8 @@ const router = Router();
  *             required:
  *               - email
  *               - password
+ *               - agreeTerms
+ *               - agreePrivacy
  *             properties:
  *               email:
  *                 type: string
@@ -46,11 +49,19 @@ const router = Router();
  *               password:
  *                 type: string
  *                 example: password123
+ *               agreeTerms:
+ *                 type: boolean
+ *                 enum: [true]
+ *                 description: 이용약관 동의 (필수, 현재 버전으로 기록)
+ *               agreePrivacy:
+ *                 type: boolean
+ *                 enum: [true]
+ *                 description: 개인정보처리방침 동의 (필수, 현재 버전으로 기록)
  *     responses:
  *       201:
  *         description: 회원가입 성공
  *       400:
- *         description: 잘못된 요청
+ *         description: 잘못된 요청 (필수 동의 누락 포함)
  *       409:
  *         description: 이미 사용 중인 이메일 또는 휴대폰 번호
  */
@@ -141,6 +152,57 @@ router.post("/logout", authController.logout);
  *         description: 인증 필요
  */
 router.get("/me", authenticate, authController.getMe);
+
+/**
+ * @swagger
+ * /auth/me/consents:
+ *   post:
+ *     summary: 현재 버전 약관·개인정보처리방침 재동의
+ *     description: GET /auth/me 의 consent.required 가 true 인 기존 사용자가 현재 버전에 동의합니다. 이미 동의한 버전은 다시 기록하지 않고, 이전 버전 기록은 남습니다.
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *             required: [agreeTerms, agreePrivacy]
+ *             properties:
+ *               agreeTerms:
+ *                 type: boolean
+ *                 enum: [true]
+ *               agreePrivacy:
+ *                 type: boolean
+ *                 enum: [true]
+ *     responses:
+ *       200:
+ *         description: "동의 상태 { required, terms: { currentVersion, agreedAt }, privacy: { currentVersion, agreedAt } }"
+ *       400:
+ *         description: 동의 값 누락·false 또는 알 수 없는 필드
+ *       401:
+ *         description: 인증 필요
+ */
+router.post("/me/consents", authenticate, validate(consentSchema), authController.agreeConsents);
+
+/**
+ * @swagger
+ * /auth/me/export:
+ *   get:
+ *     summary: 내 데이터 내보내기 (JSON 파일)
+ *     description: 프로필·동의 기록·학습·프로젝트·지원 내역(단계 기록·면접)·채용 공고·적합도 분석·이력서 목록·이력서 분석·AI 결과·모의 면접·AI 사용 기록을 본인 것만 담아 내려받습니다. 비밀번호 해시·인증번호·재설정 토큰·이력서 저장 경로와 이력서 원본 파일은 포함하지 않습니다.
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: "JSON 파일 (Content-Disposition: attachment; filename=careerhub-export-YYYYMMDD.json)"
+ *       401:
+ *         description: 인증 필요
+ */
+router.get("/me/export", authenticate, authLimiter, authController.exportMe);
 
 /**
  * @swagger

@@ -10,6 +10,11 @@
   color: var(--color-text-strong);
 }
 
+.version {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
 .notice {
   display: flex;
   align-items: flex-start;

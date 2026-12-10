@@ -12,18 +12,32 @@
 
 | Method | URL | 설명 | 인증 | 요청 제한 |
 | --- | --- | --- | --- | --- |
-| POST | /auth/register | 회원가입 (이메일·휴대폰 중복 시 409) | ✗ | 15분 10회 |
+| POST | /auth/register | 회원가입 (이메일·휴대폰 중복 시 409). `agreeTerms`·`agreePrivacy` 는 `true` 필수 (없거나 `false` 면 400), 현재 버전 동의를 함께 기록 | ✗ | 15분 10회 |
 | POST | /auth/login | 로그인, 토큰 쿠키 발급 (실패 시 계정 존재 여부와 무관하게 401) | ✗ | 15분 10회 |
 | POST | /auth/refresh | Access Token 재발급 (Refresh Token 쿠키) | ✗ | |
 | POST | /auth/logout | 로그아웃, 기존 Refresh Token 전부 무효화 | ✗ | |
-| GET | /auth/me | 내 정보 (프로필 포함) | ✓ | |
+| GET | /auth/me | 내 정보 (프로필 포함) + `consent` (현재 버전 약관·방침 동의 상태, 아래 참고) | ✓ | |
 | PATCH | /auth/me | 프로필 수정 — 이름·닉네임·희망 직무·경력 단계·경력 연수·관심 스택·`reminderEnabled`(마감일·면접 D-1 리마인더, boolean, 기본 꺼짐)만 (보낸 항목만 반영, 선택 항목은 `null` 로 삭제, 그 외 필드는 400) | ✓ | |
 | PATCH | /auth/me/password | 비밀번호 변경 — `currentPassword`·`newPassword`(8자 이상, 현재와 달라야 함). 다른 기기의 Refresh Token 은 무효화하고, 요청한 기기에는 새 토큰 쿠키를 발급해 로그인 유지 | ✓ | 15분 10회 |
 | DELETE | /auth/me | 회원 탈퇴 — body `password`. 연결 데이터를 모두 삭제하고 토큰 쿠키를 지움 (아래 참고) | ✓ | 15분 10회 |
+| POST | /auth/me/consents | 현재 버전 약관·방침 재동의 — body `{ agreeTerms: true, agreePrivacy: true }` (strict). 이미 동의한 버전은 다시 기록하지 않음. 응답은 동의 상태 | ✓ | |
+| GET | /auth/me/export | 내 데이터 내보내기 — JSON 파일 (`Content-Disposition: attachment; filename="careerhub-export-YYYYMMDD.json"`, `Cache-Control: no-store`) | ✓ | 15분 10회 |
 | POST | /auth/forgot-password | 비밀번호 재설정 메일 발송 (등록 여부와 무관하게 동일 응답) | ✗ | 15분 10회 |
 | POST | /auth/reset-password | 토큰으로 비밀번호 재설정, 기존 Refresh Token 무효화 | ✗ | 15분 10회 |
 | POST | /auth/find-email/request | 휴대폰 인증번호 발송 (등록 여부와 무관하게 동일 응답) | ✗ | 15분 10회 |
 | POST | /auth/find-email/verify | 인증번호 확인 후 이메일 반환 (5분 만료, 코드당 5회) | ✗ | 15분 10회 |
+
+약관 동의 (D1):
+
+- 현재 버전은 백엔드 `config/legal.ts`·프론트 `constants/legal.ts` 의 `TERMS_VERSION`·`PRIVACY_VERSION` 입니다 (두 값은 같아야 함). 문서를 바꾸면 버전을 올립니다.
+- `GET /auth/me` 의 `consent` 예: `{ "required": true, "terms": { "currentVersion": "2026-12-10", "agreedAt": null }, "privacy": { "currentVersion": "2026-12-10", "agreedAt": null } }`. 현재 버전 둘 중 하나라도 동의 기록이 없으면 `required: true` 이고, 화면은 앱 대신 재동의 화면을 보여 줍니다. 서버 API 는 재동의 전에도 막지 않습니다 (화면에서만 막음).
+- `PATCH /auth/me` 응답에는 `consent` 가 없습니다.
+- 동의 기록은 버전마다 한 행이고 재동의해도 이전 버전 기록은 지우지 않습니다. 동시 재동의 요청은 유일 제약 + `skipDuplicates` 로 중복 행 없이 둘 다 200 입니다.
+
+내 데이터 내보내기:
+
+- 본인 행만 사용자 관계로 읽습니다: `profile`, `consents`, `studies`, `projects`, `applications`(+`statusHistories`·`interviews`), `jobPostings`, `jobFitAnalyses`, `resumes`(`id`·`fileName`·`version`·`createdAt`), `resumeAnalyses`, `aiAnalyses`, `mockInterviewSessions`(+`turns`), `aiUsages`. 최상위에 `format: "careerhub-export"`, `formatVersion: 1`, `exportedAt`.
+- 빼는 값: 비밀번호 해시, 휴대폰 인증번호·재설정 토큰·토큰 버전, 이력서 저장 경로(`fileUrl`)와 이력서 원본 파일, 리마인더 발송 기록.
 
 비밀번호 변경·회원 탈퇴:
 
@@ -164,6 +178,7 @@
 | PATCH | /ai/analyses/:id | 편집본 저장 (`editedContent`, 1~10,000자). `null` 이면 편집 취소 (원본 `content` 는 바뀌지 않음). 남의 결과는 404 | |
 | DELETE | /ai/analyses/:id | AI 결과 삭제 (외부 호출 없음, 사용 한도 미차감) | |
 | POST | /ai/mock-interviews | 모의 면접 시작 (`applicationId`). 공고가 연결돼 있으면 공고 본문을 반영해 첫 질문 생성. AI 한도 1회 차감 | |
+| GET | /ai/mock-interviews | 내 세션 목록 (최근 시작 순 → id 순, `cursor`·`limit` 지원, `limit` 생략 시 전체). 항목: `id`·`status`·`applicationId`·`application { companyName, position }`·`questionCount`·`createdAt`·`updatedAt` (턴 본문 제외) | |
 | GET | /ai/mock-interviews/:id | 세션 조회 (`turns[]`: 질문·답변·피드백, 순번 `seq` 순). 남의 세션은 404 | |
 | POST | /ai/mock-interviews/:id/answers | 마지막 질문에 답변 (`answer`, 1~3,000자) → 피드백과 다음 질문 생성. 답변 1건당 AI 한도 1회 차감. 5번째 질문에 답하면 세션 `COMPLETED`. 끝난 세션·이미 답한 질문은 409. AI 실패·응답 형식 오류는 502 이고 답변은 저장되지 않아 다시 답할 수 있음 | |
 | GET | /ai/usage | 오늘의 기능별 사용량·남은 횟수 (`features[]`, `limit`, `resetsAt`) | |

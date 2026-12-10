@@ -18,6 +18,7 @@ import StackPicker from "../components/common/StackPicker";
 import Button from "../components/common/Button";
 import ChangePasswordCard from "../components/profile/ChangePasswordCard";
 import DeleteAccountCard from "../components/profile/DeleteAccountCard";
+import DataExportCard from "../components/profile/DataExportCard";
 import styles from "./ProfilePage.module.css";
 
 // 길이 제한은 서버 updateProfileSchema 와 같다
@@ -235,6 +236,7 @@ export default function ProfilePage() {
             </form>
 
             {/* 프로필 폼과 따로 저장되므로 폼 밖에 둔다 */}
+            <DataExportCard />
             <ChangePasswordCard />
             <DeleteAccountCard email={me.email} />
           </div>

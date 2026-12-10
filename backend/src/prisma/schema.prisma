@@ -60,6 +60,7 @@ model User {
   aiUsages     AiUsage[]
   mockInterviewSessions MockInterviewSession[]
   reminderDispatches ReminderDispatch[]
+  consents     UserConsent[]
 }
 
 model Study {
@@ -454,4 +455,24 @@ model PublicJobPosting {
 
   @@index([isPublished, createdAt, id])
   @@index([isPublished, deadlineAt])
+}
+
+enum ConsentType {
+  TERMS
+  PRIVACY
+}
+
+// 약관·개인정보처리방침 동의 기록. 문서 버전마다 한 행 (재동의하면 새 버전 행이 추가되고 이전 기록은 남는다)
+model UserConsent {
+  id       String      @id @default(uuid())
+  type     ConsentType
+  // 동의한 문서 버전 (config/legal.ts 의 현재 버전 문자열)
+  version  String
+  agreedAt DateTime    @default(now())
+
+  // 회원 탈퇴 시 동의 기록도 함께 삭제
+  userId   String
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, version])
 }

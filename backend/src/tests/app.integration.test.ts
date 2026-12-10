@@ -87,6 +87,14 @@ vi.mock("../prisma/prisma", () => ({
       update: vi.fn(),
       delete: vi.fn(),
     },
+    mockInterviewSession: {
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+    },
+    userConsent: {
+      findMany: vi.fn(),
+      createMany: vi.fn(),
+    },
     $queryRaw: vi.fn(),
     // 트랜잭션 클라이언트로 같은 mock 객체를 넘긴다
     $transaction: vi.fn(),
@@ -161,9 +169,16 @@ describe("POST /auth/register", () => {
       password: "password1234",
       name: fakeUser.name,
       nickname: fakeUser.nickname,
+      agreeTerms: true,
+      agreePrivacy: true,
     });
 
     expect(res.status).toBe(201);
+    expect(mockUser.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ consents: { create: expect.any(Array) } }),
+      }),
+    );
     expect(res.body).toEqual({
       success: true,
       data: {
@@ -187,6 +202,21 @@ describe("POST /auth/register", () => {
     expect(mockUser.create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["동의 값이 없으면", {}],
+    ["약관 동의가 false 면", { agreeTerms: false, agreePrivacy: true }],
+    ["방침 동의가 false 면", { agreeTerms: true, agreePrivacy: false }],
+  ])("%s 400 을 반환하고 가입하지 않는다 (D1)", async (_label, agreement) => {
+    mockUser.findUnique.mockResolvedValue(null);
+
+    const res = await request(app)
+      .post("/auth/register")
+      .send({ email: fakeUser.email, password: "password1234", name: fakeUser.name, nickname: fakeUser.nickname, ...agreement });
+
+    expect(res.status).toBe(400);
+    expect(mockUser.create).not.toHaveBeenCalled();
+  });
+
   it("이미 사용 중인 이메일이면 500이 아니라 409를 반환한다", async () => {
     mockUser.findUnique.mockResolvedValue(fakeUser as never);
 
@@ -195,6 +225,8 @@ describe("POST /auth/register", () => {
       password: "password1234",
       name: fakeUser.name,
       nickname: fakeUser.nickname,
+      agreeTerms: true,
+      agreePrivacy: true,
     });
 
     expect(res.status).toBe(409);
@@ -358,9 +390,96 @@ describe("GET /auth/me — 인증 미들웨어", () => {
       createdAt: fakeUser.createdAt,
     } as never);
 
+    vi.mocked(prisma.userConsent.findMany).mockResolvedValue([] as never);
+
     const meRes = await agent.get("/auth/me");
     expect(meRes.status).toBe(200);
     expect(meRes.body.data.email).toBe(fakeUser.email);
+    // 동의 기록이 없는 기존 사용자는 재동의가 필요하다
+    expect(meRes.body.data.consent.required).toBe(true);
+  });
+});
+
+describe("약관 재동의·내 데이터 내보내기 (D1)", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const mockConsent = () => vi.mocked(prisma.userConsent);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+  });
+
+  it("POST /auth/me/consents 는 현재 버전을 중복 없이 기록하고 동의 상태를 돌려준다", async () => {
+    mockConsent().createMany.mockResolvedValue({ count: 2 } as never);
+    mockConsent().findMany.mockResolvedValue([
+      { type: "TERMS", agreedAt: new Date() },
+      { type: "PRIVACY", agreedAt: new Date() },
+    ] as never);
+
+    const res = await request(app)
+      .post("/auth/me/consents")
+      .set("Cookie", auth())
+      .send({ agreeTerms: true, agreePrivacy: true });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.required).toBe(false);
+    expect(mockConsent().createMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skipDuplicates: true, data: expect.arrayContaining([expect.objectContaining({ userId: fakeUser.id })]) }),
+    );
+  });
+
+  it("POST /auth/me/consents 는 false·누락·알 수 없는 필드면 400, 인증 없으면 401", async () => {
+    const falsy = await request(app).post("/auth/me/consents").set("Cookie", auth()).send({ agreeTerms: true, agreePrivacy: false });
+    const extra = await request(app)
+      .post("/auth/me/consents")
+      .set("Cookie", auth())
+      .send({ agreeTerms: true, agreePrivacy: true, version: "1999-01-01" });
+    const noAuth = await request(app).post("/auth/me/consents").send({ agreeTerms: true, agreePrivacy: true });
+
+    expect(falsy.status).toBe(400);
+    expect(extra.status).toBe(400);
+    expect(noAuth.status).toBe(401);
+    expect(mockConsent().createMany).not.toHaveBeenCalled();
+  });
+
+  it("GET /auth/me/export 는 본인 데이터를 첨부 파일로 내려주고 비밀번호는 담지 않는다", async () => {
+    const exportRow = {
+      id: fakeUser.id,
+      email: fakeUser.email,
+      name: fakeUser.name,
+      consents: [],
+      studies: [{ id: "st-1" }],
+      projects: [],
+      applications: [],
+      jobPostings: [],
+      jobFitAnalyses: [],
+      resumes: [],
+      resumeAnalyses: [],
+      aiAnalyses: [],
+      mockInterviewSessions: [],
+      aiUsages: [],
+    };
+    // 인증 미들웨어(select: { id })와 내보내기 조회(관계 select)를 구분한다
+    mockUser.findUnique.mockImplementation(((args: { select?: Record<string, unknown> }) =>
+      Promise.resolve(args.select && "studies" in args.select ? exportRow : fakeUser)) as never);
+
+    const res = await request(app).get("/auth/me/export").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-disposition"]).toMatch(/^attachment; filename="careerhub-export-\d{8}\.json"$/);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.body.profile).toEqual({ id: fakeUser.id, email: fakeUser.email, name: fakeUser.name });
+    expect(res.body.studies).toEqual([{ id: "st-1" }]);
+    expect(JSON.stringify(res.body)).not.toContain("password");
+    const exportCall = mockUser.findUnique.mock.calls.find(([args]) => "studies" in ((args as { select: object }).select ?? {}));
+    expect(exportCall?.[0]).toMatchObject({ where: { id: fakeUser.id } });
+  });
+
+  it("GET /auth/me/export 는 인증이 없으면 401", async () => {
+    const res = await request(app).get("/auth/me/export");
+    expect(res.status).toBe(401);
   });
 });
 
@@ -1406,6 +1525,55 @@ describe("/job-postings — 인증·검증·소유권이 라우트 체인에서 
       jobPostingId: "posting-1",
       userId: fakeUser.id,
     });
+  });
+});
+
+describe("GET /ai/mock-interviews — 모의 면접 세션 목록 (B6)", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const mockSession = vi.mocked(prisma.mockInterviewSession);
+  const row = (id: string, createdAt: string) => ({
+    id,
+    status: "IN_PROGRESS",
+    createdAt: new Date(createdAt),
+    updatedAt: new Date(createdAt),
+    applicationId: "app-1",
+    application: { companyName: "회사A", position: "백엔드" },
+    _count: { turns: 2 },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+  });
+
+  it("limit 이 있으면 data 와 nextCursor 를 돌려주고, 본인 세션만 조회한다", async () => {
+    mockSession.findMany.mockResolvedValue([row("s-2", "2026-12-10T01:00:00Z"), row("s-1", "2026-12-09T01:00:00Z")] as never);
+
+    const res = await request(app).get("/ai/mock-interviews?limit=1").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0]).toMatchObject({ id: "s-2", questionCount: 2, application: { companyName: "회사A" } });
+    expect(res.body.data[0]).not.toHaveProperty("_count");
+    expect(typeof res.body.nextCursor).toBe("string");
+    expect(mockSession.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ userId: fakeUser.id }), take: 2 }),
+    );
+    // 목록 경로가 /:id 로 잘못 매칭되지 않는다
+    expect(mockSession.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("잘못된 cursor·limit 은 400, 인증 없으면 401", async () => {
+    const badCursor = await request(app).get("/ai/mock-interviews?cursor=not-a-cursor").set("Cookie", auth());
+    const badLimit = await request(app).get("/ai/mock-interviews?limit=0").set("Cookie", auth());
+    const noAuth = await request(app).get("/ai/mock-interviews");
+
+    expect(badCursor.status).toBe(400);
+    expect(badLimit.status).toBe(400);
+    expect(noAuth.status).toBe(401);
+    expect(mockSession.findMany).not.toHaveBeenCalled();
   });
 });
 

@@ -21,6 +21,8 @@ vi.mock("../controllers/auth.controller", () => {
     resetPassword: ok,
     requestFindEmail: ok,
     verifyFindEmail: ok,
+    agreeConsents: ok,
+    exportMe: ok,
   };
 });
 
@@ -46,6 +48,7 @@ describe("인증 API 요청 제한 (15분 10회)", () => {
     ["post", "/auth/reset-password", { token: "reset-token", password: "newpassword1234" }],
     ["patch", "/auth/me/password", { currentPassword: "oldpassword1234", newPassword: "newpassword1234" }],
     ["delete", "/auth/me", { password: "password1234" }],
+    ["get", "/auth/me/export", {}],
   ] as const)("%s %s: 같은 IP에서 10회까지 처리하고 11번째 요청은 429", async (method, path, body) => {
     const app = await buildApp();
 

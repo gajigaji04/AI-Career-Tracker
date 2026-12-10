@@ -27,6 +27,7 @@ vi.mock("../prisma/prisma", () => ({
     study: { deleteMany: vi.fn() },
     project: { deleteMany: vi.fn() },
     resume: { findMany: vi.fn(), deleteMany: vi.fn() },
+    userConsent: { findMany: vi.fn(), createMany: vi.fn() },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   },
@@ -47,6 +48,7 @@ import { Prisma } from "@prisma/client";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { removeResumeFiles } from "../services/resume.service";
+import { PRIVACY_VERSION, TERMS_VERSION } from "../config/legal";
 
 const mockPrismaUser = vi.mocked(prisma.user);
 const mockBcrypt = vi.mocked(bcrypt);
@@ -118,6 +120,13 @@ describe("AuthService", () => {
           experienceLevel: null,
           yearsOfExperience: null,
           interestedStack: [],
+          // 필수 동의를 현재 버전으로 함께 기록한다 (D1)
+          consents: {
+            create: [
+              { type: "TERMS", version: TERMS_VERSION },
+              { type: "PRIVACY", version: PRIVACY_VERSION },
+            ],
+          },
         },
         select: { id: true, email: true, name: true, nickname: true },
       });
@@ -351,12 +360,20 @@ describe("AuthService — 프로필", () => {
     createdAt: new Date(),
   };
 
-  it("getMe() 는 비밀번호·토큰 필드 없이 프로필 항목을 함께 조회해야 한다", async () => {
+  it("getMe() 는 비밀번호·토큰 필드 없이 프로필 항목과 현재 약관 동의 상태를 함께 조회해야 한다", async () => {
     mockPrismaUser.findUnique.mockResolvedValue(profile as never);
+    vi.mocked(prisma.userConsent.findMany).mockResolvedValue([] as never);
 
     const result = await getMe(fakeUser.id);
 
-    expect(result).toEqual(profile);
+    expect(result).toEqual({
+      ...profile,
+      consent: {
+        required: true,
+        terms: { currentVersion: TERMS_VERSION, agreedAt: null },
+        privacy: { currentVersion: PRIVACY_VERSION, agreedAt: null },
+      },
+    });
     const select = mockPrismaUser.findUnique.mock.calls[0]?.[0]?.select as Record<string, boolean>;
     expect(select).toMatchObject({
       nickname: true,

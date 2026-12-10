@@ -2,6 +2,7 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useMe } from "../hooks/useMe";
 import { getErrorStatus } from "../api/queryClient";
 import PageState from "../components/common/PageState";
+import ConsentGate from "../components/auth/ConsentGate";
 import { getRedirectPath } from "./redirect";
 import type { LoginRedirectState } from "./redirect";
 
@@ -13,7 +14,7 @@ const isUnauthenticated = (error: unknown) => {
 /** 로그인이 필요한 화면. 세션이 없으면 로그인 화면으로 보낸다 */
 export function RequireAuth() {
   const location = useLocation();
-  const { isPending, isError, error, refetch } = useMe();
+  const { data, isPending, isError, error, refetch } = useMe();
 
   if (isError && isUnauthenticated(error)) {
     const state: LoginRedirectState = { from: location };
@@ -29,7 +30,8 @@ export function RequireAuth() {
       onRetry={() => void refetch()}
       fullPage
     >
-      <Outlet />
+      {/* 현재 버전 약관·방침에 동의하지 않았으면 앱 대신 재동의 화면 (D1) */}
+      {data?.data.consent?.required ? <ConsentGate /> : <Outlet />}
     </PageState>
   );
 }

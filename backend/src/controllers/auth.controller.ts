@@ -2,6 +2,8 @@ import { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import * as authService from "../services/auth.service";
 import { AuthRequest } from "../middlewares/auth.middleware";
+import { agreeToCurrentConsents } from "../services/consent.service";
+import { exportUserData } from "../services/dataExport.service";
 
 const ACCESS_COOKIE_OPTS = {
   httpOnly: true,
@@ -123,6 +125,23 @@ export const getMe = async (req: AuthRequest, res: Response) => {
     success: true,
     data: user,
   });
+};
+
+/** 현재 버전 약관·방침 재동의 */
+export const agreeConsents = async (req: AuthRequest, res: Response) => {
+  const consent = await agreeToCurrentConsents(req.userId!);
+
+  res.status(200).json({ success: true, data: consent });
+};
+
+/** 내 데이터 내보내기: JSON 파일로 내려받는다 */
+export const exportMe = async (req: AuthRequest, res: Response) => {
+  const data = await exportUserData(req.userId!);
+  const date = data.exportedAt.slice(0, 10).replaceAll("-", "");
+
+  res.setHeader("Content-Disposition", `attachment; filename="careerhub-export-${date}.json"`);
+  res.setHeader("Cache-Control", "no-store");
+  res.status(200).json(data);
 };
 
 export const updateMe = async (req: AuthRequest, res: Response) => {

@@ -9,6 +9,19 @@ export type AuthUser = {
   name: string;
 };
 
+export type ConsentItem = {
+  currentVersion: string;
+  /** 현재 버전에 동의한 시각. 동의하지 않았으면 null */
+  agreedAt: string | null;
+};
+
+/** 현재 버전 약관·방침 동의 상태. required 면 재동의 화면을 보여 준다 */
+export type ConsentStatus = {
+  required: boolean;
+  terms: ConsentItem;
+  privacy: ConsentItem;
+};
+
 /** GET /auth/me */
 export type Me = AuthUser & {
   nickname: string;
@@ -19,6 +32,8 @@ export type Me = AuthUser & {
   /** 마감일·면접 D-1 리마인더 수신 (기본 꺼짐) */
   reminderEnabled: boolean;
   createdAt: string;
+  /** GET /auth/me 에만 있다 (PATCH 응답에는 없음 → 없으면 재동의를 묻지 않는다) */
+  consent?: ConsentStatus;
 };
 
 /** PATCH /auth/me — 보낸 항목만 수정. 선택 항목은 null 로 지운다 */
@@ -69,6 +84,26 @@ export const verifyFindEmail = async (phone: string, code: string) => {
 export const getMe = async () => {
   const response = await api.get<ApiResponse<Me>>("/auth/me");
   return response.data;
+};
+
+/** 현재 버전 약관·방침 재동의 */
+export const agreeConsents = async () => {
+  const response = await api.post<ApiResponse<ConsentStatus>>("/auth/me/consents", {
+    agreeTerms: true,
+    agreePrivacy: true,
+  });
+  return response.data;
+};
+
+/** Content-Disposition 의 filename 을 꺼낸다. 없으면 기본 이름 */
+const fileNameFrom = (disposition: string | undefined) =>
+  disposition?.match(/filename="([^"]+)"/)?.[1] ?? "careerhub-export.json";
+
+/** 내 데이터 내보내기 (JSON 파일) */
+export const exportMyData = async () => {
+  const response = await api.get<Blob>("/auth/me/export", { responseType: "blob" });
+  const disposition = response.headers["content-disposition"] as string | undefined;
+  return { blob: response.data, fileName: fileNameFrom(disposition) };
 };
 
 export const updateProfile = async (data: UpdateProfileInput) => {

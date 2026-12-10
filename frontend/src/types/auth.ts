@@ -20,4 +20,7 @@ export interface RegisterRequest {
   experienceLevel?: ExperienceLevel;
   yearsOfExperience?: number;
   interestedStack?: string[];
+  /** 필수 동의 (D1). 체크하지 않으면 가입 요청을 보내지 않는다 */
+  agreeTerms: true;
+  agreePrivacy: true;
 }

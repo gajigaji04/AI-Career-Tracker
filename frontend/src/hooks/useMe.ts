@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
-import { changePassword, deleteAccount, getMe, updateProfile } from "../api/auth";
+import { agreeConsents, changePassword, deleteAccount, getMe, updateProfile } from "../api/auth";
+import type { Me } from "../api/auth";
+import type { ApiResponse } from "../types/api";
 import { getErrorMessage } from "../api/queryClient";
 import { useToast } from "../components/common/Toast";
 
@@ -31,6 +33,21 @@ export const useUpdateProfile = () => {
     },
     onError: (error) => {
       showToast(getErrorMessage(error, "프로필 저장에 실패했습니다. 다시 시도해주세요."), "error");
+    },
+  });
+};
+
+/** 약관·방침 재동의 (D1). 성공하면 me 캐시의 동의 상태를 바로 바꿔 재동의 화면을 닫는다 */
+export const useAgreeConsents = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => agreeConsents(),
+    onSuccess: (response) => {
+      queryClient.setQueryData<ApiResponse<Me>>(ME_QUERY_KEY, (old) =>
+        old ? { ...old, data: { ...old.data, consent: response.data } } : old,
+      );
+      queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
     },
   });
 };

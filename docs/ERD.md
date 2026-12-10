@@ -252,6 +252,22 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 
 ---
 
+## UserConsent
+
+약관·개인정보처리방침 동의 기록. 가입 때 현재 버전 두 행을 사용자와 함께 만들고, 문서 버전이 바뀌면 재동의 때 새 버전 행을 추가합니다 (이전 버전 행은 남김).
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 기록 ID |
+| type | Enum | TERMS (이용약관), PRIVACY (개인정보처리방침) |
+| version | String | 동의한 문서 버전 (`config/legal.ts`) |
+| agreedAt | DateTime | 동의 시각 |
+| userId | String (FK → User, **ON DELETE CASCADE**) | 동의한 사용자 |
+
+유일 제약: `(userId, type, version)`
+
+---
+
 ## MockInterviewSession
 
 모의 면접 세션. 질문·답변·피드백은 턴(`MockInterviewTurn`)에 쌓습니다. 사용자·지원 내역 삭제 시 함께 삭제됩니다 (CASCADE).
@@ -296,6 +312,7 @@ User (1)
 ├── Resume (N)           ← (userId, version) unique
 ├── AiUsage (N)          ← 기능별 일일 한도 집계용 (CASCADE)
 ├── ReminderDispatch (N) ← 리마인더 발송 기록 (CASCADE, 유일 제약)
+├── UserConsent (N)      ← 약관·방침 버전별 동의 기록 (CASCADE, (userId, type, version) 유일)
 ├── MockInterviewSession (N) ← 모의 면접 세션 (CASCADE)
 │   └── MockInterviewTurn (N) ← 세션 삭제 시 함께 삭제 (CASCADE, (sessionId, seq) 유일)
 └── AiAnalysis (N)

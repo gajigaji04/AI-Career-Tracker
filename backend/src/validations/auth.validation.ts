@@ -12,6 +12,9 @@ const EXPERIENCE_LEVELS = [
 
 export const PROFILE_STACK_MAX = 20;
 
+/** 동의 체크: true 만 허용 (빠지거나 false 면 400) */
+const requiredAgreement = (message: string) => z.literal(true, { error: message });
+
 export const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
@@ -23,7 +26,19 @@ export const registerSchema = z.object({
   experienceLevel: z.enum(EXPERIENCE_LEVELS).optional(),
   yearsOfExperience: z.number().int().min(0).max(60).optional(),
   interestedStack: z.array(z.string()).optional(),
+
+  // 약관·개인정보처리방침 필수 동의 (현재 버전으로 기록)
+  agreeTerms: requiredAgreement("이용약관에 동의해주세요."),
+  agreePrivacy: requiredAgreement("개인정보처리방침에 동의해주세요."),
 });
+
+/** 기존 사용자의 현재 버전 재동의 */
+export const consentSchema = z
+  .object({
+    agreeTerms: requiredAgreement("이용약관에 동의해주세요."),
+    agreePrivacy: requiredAgreement("개인정보처리방침에 동의해주세요."),
+  })
+  .strict();
 
 // 비밀번호 길이 규칙은 가입 시에만 적용 (규칙 변경 전 가입자도 로그인 가능하도록 min(1))
 export const loginSchema = z.object({

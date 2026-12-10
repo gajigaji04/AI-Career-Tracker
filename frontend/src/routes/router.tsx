@@ -6,6 +6,7 @@ import PublicLayout from "../components/layouts/PublicLayout";
 import Spinner from "../components/common/Spinner";
 import NotFoundPage from "../pages/NotFoundPage";
 import { GuestOnly, RequireAuth } from "./guards";
+import { PRIVACY_VERSION, TERMS_VERSION } from "../constants/legal";
 
 const LandingPage = lazy(() => import("../pages/LandingPage"));
 const LoginPage = lazy(() => import("../pages/LoginPage"));
@@ -61,8 +62,8 @@ export const router = createBrowserRouter([
     ],
   },
   // 약관·개인정보처리방침 자리 표시 (로그인 없이 연다)
-  { path: "/terms", element: withSuspense(<LegalPage title="이용약관" />) },
-  { path: "/privacy", element: withSuspense(<LegalPage title="개인정보처리방침" />) },
+  { path: "/terms", element: withSuspense(<LegalPage title="이용약관" version={TERMS_VERSION} />) },
+  { path: "/privacy", element: withSuspense(<LegalPage title="개인정보처리방침" version={PRIVACY_VERSION} />) },
   // 공개 채용 공고: 로그인 없이 목록·검색·상세를 본다
   {
     element: <PublicLayout />,

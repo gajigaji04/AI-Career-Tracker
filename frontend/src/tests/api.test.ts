@@ -32,11 +32,13 @@ const CASES: Case[] = [
   ["login", () => authApi.login("a@b.com", "pw"), "POST", "/auth/login", { email: "a@b.com", password: "pw" }],
   [
     "register",
-    () => authApi.register({ email: "a@b.com", password: "pw", name: "이름", nickname: "닉" }),
+    () =>
+      authApi.register({ email: "a@b.com", password: "pw", name: "이름", nickname: "닉", agreeTerms: true, agreePrivacy: true }),
     "POST",
     "/auth/register",
-    { email: "a@b.com", password: "pw", name: "이름", nickname: "닉" },
+    { email: "a@b.com", password: "pw", name: "이름", nickname: "닉", agreeTerms: true, agreePrivacy: true },
   ],
+  ["agreeConsents", () => authApi.agreeConsents(), "POST", "/auth/me/consents", { agreeTerms: true, agreePrivacy: true }],
   ["forgotPassword", () => authApi.forgotPassword("a@b.com"), "POST", "/auth/forgot-password", { email: "a@b.com" }],
   [
     "resetPassword",
@@ -78,6 +80,7 @@ const CASES: Case[] = [
   ],
   ["getAiAnalyses", () => aiApi.getAiAnalyses("app1"), "GET", "/ai/analyses/app1"],
   ["startMockInterview", () => aiApi.startMockInterview("app1"), "POST", "/ai/mock-interviews", { applicationId: "app1" }],
+  ["getMockInterviews", () => aiApi.getMockInterviews(), "GET", "/ai/mock-interviews"],
   ["getMockInterview", () => aiApi.getMockInterview("s1"), "GET", "/ai/mock-interviews/s1"],
   [
     "answerMockInterview",
@@ -196,6 +199,26 @@ describe("API 모듈", () => {
 
   afterEach(() => {
     api.defaults.adapter = originalAdapter;
+  });
+
+  it("exportMyData 는 파일(blob)로 받고 Content-Disposition 의 파일 이름을 돌려준다 (D1)", async () => {
+    const blob = new Blob(["{}"], { type: "application/json" });
+    api.defaults.adapter = async (config) => {
+      requests.push(config);
+      return {
+        data: blob,
+        status: 200,
+        statusText: "OK",
+        headers: { "content-disposition": 'attachment; filename="careerhub-export-20261210.json"' },
+        config,
+      };
+    };
+
+    const result = await authApi.exportMyData();
+
+    expect(lastRequest()).toMatchObject({ method: "GET", url: "/auth/me/export" });
+    expect(requests.at(-1)!.responseType).toBe("blob");
+    expect(result).toEqual({ blob, fileName: "careerhub-export-20261210.json" });
   });
 
   it.each(CASES)("%s → %s %s", async (_name, call, method, url, body) => {

@@ -8,6 +8,7 @@ import { logger } from "../config/logger";
 import { SANDBOX_SENDER_HINT, getMailFrom, isSandboxSender } from "../config/mail";
 import { sendSms } from "./sms.service";
 import { removeResumeFiles } from "./resume.service";
+import { currentConsentRows, getConsentStatus } from "./consent.service";
 import { Prisma } from "@prisma/client";
 import type { ExperienceLevel } from "@prisma/client";
 import type { UpdateProfileDto } from "../validations/auth.validation";
@@ -82,6 +83,8 @@ export const register = async ({
         experienceLevel: experienceLevel ?? null,
         yearsOfExperience: yearsOfExperience ?? null,
         interestedStack: interestedStack ?? [],
+        // 필수 동의는 검증 단계에서 확인했으므로 현재 버전으로 함께 기록한다
+        consents: { create: currentConsentRows() },
       },
       select: { id: true, email: true, name: true, nickname: true },
     });
@@ -320,13 +323,15 @@ const ME_SELECT = {
   createdAt: true,
 } as const;
 
+/** 내 정보 + 현재 약관·방침 동의 상태 (consent.required 면 화면에서 재동의를 받는다) */
 export const getMe = async (userId: string) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: ME_SELECT,
   });
+  if (!user) return null;
 
-  return user;
+  return { ...user, consent: await getConsentStatus(userId) };
 };
 
 /** 프로필 수정. 검증된 값 중 허용 필드만 골라 반영한다 (보내지 않은 항목은 그대로) */

@@ -64,6 +64,8 @@
 - 프로필 수정 (이름·닉네임·희망 직무·경력 수준·경력 연차·관심 기술 스택, 사이드바 계정 영역에서 진입) — 이메일·전화번호는 바꿀 수 없음
 - 비밀번호 변경 (현재 비밀번호 확인, 다른 기기는 로그아웃되고 지금 기기는 로그인 유지)
 - 회원 탈퇴 (비밀번호 재확인 후 학습·프로젝트·지원 내역·이력서·채용 공고·AI 결과 등 모든 데이터와 이력서 파일 삭제)
+- 약관·개인정보처리방침 동의 — 가입 때 필수 동의를 문서 버전과 함께 기록하고, 문서 버전이 바뀌거나 동의 기록이 없는 기존 사용자는 다음 접속 때 재동의 화면을 거칩니다 (이전 버전 동의 기록은 남김). 약관 본문은 아직 자리 표시
+- 내 데이터 내보내기 — 프로필·동의 기록·학습·프로젝트·지원 내역·채용 공고·AI 결과·모의 면접 등 본인 데이터를 JSON 파일로 내려받기 (비밀번호 해시·인증 토큰·이력서 원본 파일 제외)
 
 ### 학습 기록 / 프로젝트 / 지원 현황 관리
 
@@ -108,6 +110,7 @@
 - 예상 면접 질문 생성 (경력 수준에 맞는 난이도)
 - 프로필(희망 직무·경력 수준·관심 기술 스택)과 최근 프로젝트·학습 기록을 반영. 프로필이 비어 있어도 생성 가능
 - 생성 결과는 지원 건마다 누적 저장 (기존 결과를 덮어쓰지 않음, 지원 내역 삭제 시 함께 삭제)
+- 모의 면접 — 지원 내역을 고르면 AI 면접관이 질문하고 답변마다 피드백과 다음 질문 (최대 5문항). 지난 세션 목록에서 진행 중인 면접을 이어서 하거나 끝난 면접을 다시 보기
 - 기능별 하루 10회 한도 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 화면에 오늘 남은 횟수를 표시하고, 한도를 넘으면 AI 를 호출하지 않고 안내합니다. 호출을 시작한 요청은 실패해도 횟수에 포함됩니다 (서버 중단으로 10분 넘게 끝나지 않은 호출만 제외)
 
 ### 대시보드
@@ -296,6 +299,7 @@ erDiagram
     USER ||--o{ RESUME : "업로드"
     USER ||--o{ AI_ANALYSIS : "요청"
     USER ||--o{ AI_USAGE : "호출 시도 기록"
+    USER ||--o{ USER_CONSENT : "약관 동의"
     APPLICATION ||--o{ AI_ANALYSIS : "기반"
     APPLICATION ||--o{ APPLICATION_STATUS_HISTORY : "단계 변경 기록"
     APPLICATION ||--o{ INTERVIEW : "면접 일정"
@@ -418,6 +422,13 @@ erDiagram
         int completionTokens
         datetime createdAt
     }
+    USER_CONSENT {
+        string id PK
+        string userId FK
+        enum type
+        string version
+        datetime agreedAt
+    }
 ```
 
 - `RESUME` 는 `(userId, version)` 유니크 — 같은 사용자의 이력서 버전 중복 방지
@@ -427,6 +438,7 @@ erDiagram
 - `JOB_FIT_ANALYSIS → JOB_POSTING` 은 `ON DELETE CASCADE` — 공고 삭제 시 적합도 분석 기록도 함께 삭제
 - `RESUME_ANALYSIS → RESUME` 은 `ON DELETE CASCADE`, `→ JOB_POSTING`(기준 공고)은 `ON DELETE SET NULL` — 공고를 지워도 분석 기록은 남음
 - `AI_USAGE → USER` 는 `ON DELETE CASCADE` — 기능별 일일 한도 집계용 호출 시도 기록, 회원 탈퇴 시 함께 삭제
+- `USER_CONSENT` 는 `(userId, type, version)` 유니크 + `→ USER` `ON DELETE CASCADE` — 약관(`TERMS`)·개인정보처리방침(`PRIVACY`) 버전별 동의 기록
 
 전체 컬럼 설명은 [docs/ERD.md](./docs/ERD.md) 참고.
 
@@ -455,6 +467,8 @@ erDiagram
 | PATCH | `/auth/me` | 프로필 수정 (이름·닉네임·희망 직무·경력·관심 스택) | ✓ |
 | PATCH | `/auth/me/password` | 비밀번호 변경 (현재 비밀번호 확인, 다른 기기 Refresh Token 무효화) | ✓ |
 | DELETE | `/auth/me` | 회원 탈퇴 (비밀번호 재확인, 연결 데이터·이력서 파일 삭제) | ✓ |
+| POST | `/auth/me/consents` | 현재 버전 약관·개인정보처리방침 재동의 | ✓ |
+| GET | `/auth/me/export` | 내 데이터 내보내기 (JSON 파일) | ✓ |
 | GET / POST | `/studies` | 학습 기록 목록 조회(`cursor`·`limit`·`q`·`from`·`to`) / 생성 | ✓ |
 | PATCH / DELETE | `/studies/:id` | 학습 기록 수정 / 삭제 | ✓ |
 | GET / POST | `/projects` | 프로젝트 목록 조회(`cursor`·`limit`·`q`·`techStack`) / 생성 | ✓ |
@@ -478,6 +492,9 @@ erDiagram
 | POST | `/ai/cover-letter` | 자기소개서 초안 생성 | ✓ |
 | POST | `/ai/interview-questions` | 예상 면접 질문 생성 | ✓ |
 | GET | `/ai/analyses/:applicationId` | 지원 건별 AI 분석 이력 조회 | ✓ |
+| GET / POST | `/ai/mock-interviews` | 모의 면접 세션 목록(`cursor`·`limit`) / 시작(첫 질문) | ✓ |
+| GET | `/ai/mock-interviews/:id` | 모의 면접 세션 조회 (질문·답변·피드백) | ✓ |
+| POST | `/ai/mock-interviews/:id/answers` | 답변 제출 → 피드백·다음 질문 | ✓ |
 | GET | `/ai/usage` | 오늘의 AI 기능별 사용량·남은 횟수 (하루 10회, 한국 시간 0시 초기화) | ✓ |
 | GET | `/health` | 서버 / DB 상태 확인 (모니터링용) | ✗ |
 
@@ -485,7 +502,7 @@ erDiagram
 
 | 상태 코드 | 의미 |
 | --- | --- |
-| 400 | 요청 검증 실패 — 필수 필드 누락·타입 오류, 수정(PATCH) 요청에 허용되지 않은 필드 포함, 이력서 파일 형식 불일치, 비밀번호 변경·회원 탈퇴의 비밀번호 확인 실패 |
+| 400 | 요청 검증 실패 — 필수 필드 누락·타입 오류, 회원가입·재동의의 필수 약관 동의 누락, 수정(PATCH) 요청에 허용되지 않은 필드 포함, 이력서 파일 형식 불일치, 비밀번호 변경·회원 탈퇴의 비밀번호 확인 실패 |
 | 401 | 인증 필요 / 토큰 만료 · 로그인 실패 (계정 없음·비밀번호 불일치 모두 동일 응답) |
 | 404 | 리소스 없음 (다른 사용자의 리소스도 404) |
 | 409 | 이메일·휴대폰 번호 중복, 이력서 동시 업로드 충돌, 공고로 만든 지원 내역 중복, 같은 공고의 적합도 분석·같은 이력서의 AI 분석 진행 중 |
@@ -811,12 +828,12 @@ npm run lint
 
 | 구분 | 테스트 파일 | 케이스 | 대상 |
 | --- | --- | --- | --- |
-| Backend | 24개 | 418개 | 서비스 유닛 테스트(auth·아이디 찾기·study·project·application·resume·ai·aiUsage·mockInterview·reminder·dashboard·sms·calendar·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) |
-| Frontend | 29개 | 333개 | cursor 목록 화면 (이력서·이력서 분석·AI 생성 기록: 더 보기·중복 제거·마지막 페이지·오류 재시도·빈 목록·전환 시 이전 기록 차단), 공통 `Modal` 포커스 유지·최신 `onClose` 호출, 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시, 모의 면접 화면(시작·답변·피드백·종료), 약관 자리 표시 화면 |
+| Backend | 29개 | 480개 | 서비스 유닛 테스트(auth·아이디 찾기·약관 동의·데이터 내보내기·study·project·application·resume·ai·aiUsage·mockInterview·reminder·dashboard·sms·calendar·공개 채용 공고·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) |
+| Frontend | 33개 | 362개 | cursor 목록 화면 (이력서·이력서 분석·AI 생성 기록: 더 보기·중복 제거·마지막 페이지·오류 재시도·빈 목록·전환 시 이전 기록 차단), 공통 `Modal` 포커스 유지·최신 `onClose` 호출, 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시, 모의 면접 화면(시작·답변·피드백·종료·지난 세션 이어하기), 약관 재동의 화면·회원가입 필수 동의·데이터 내보내기, 약관 자리 표시 화면 |
 
-- 커버리지(2026-12-06 재측정, statements 기준)
-  - 백엔드: 전체 92.4% · `services/` 96.4% · `controllers/` 70.8%. 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
-  - 프론트엔드: 전체 84.0% · `api/` 96.2% · `hooks/` 97.6% · `pages/` 72.4%. 화면(`pages/`)은 핵심 화면 위주로 테스트하고 있습니다.
+- 커버리지(2026-12-10 재측정, statements 기준)
+  - 백엔드: 전체 93.7% · `services/` 97.6% · `controllers/` 73.3%. 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
+  - 프론트엔드: 전체 84.2% · `api/` 92.4% · `hooks/` 97.5% · `pages/` 72.5%. 화면(`pages/`)은 핵심 화면 위주로 테스트하고 있습니다.
   - 위 계층별 80% 기준은 CI 에서 강제합니다.
 - 통합 테스트는 단위 테스트가 잡지 못하는 문제(미들웨어 누락, 의존성 override 로 인한 런타임 오류)를 실제로 잡아낸 이력이 있습니다.
 - DB 는 테스트에서 mock 으로 대체합니다. 마이그레이션·FK 동작은 로컬 Postgres(`docker-compose.dev.yml`)에 적용해서 따로 확인합니다.
