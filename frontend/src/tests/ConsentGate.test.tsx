@@ -27,6 +27,7 @@ const me = (required: boolean): Me => ({
   interestedStack: [],
   reminderEnabled: false,
   role: "USER" as const,
+  hasPassword: true,
   createdAt: "2026-11-01T00:00:00.000Z",
   consent: consent(required),
 });

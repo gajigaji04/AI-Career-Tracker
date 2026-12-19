@@ -16,16 +16,38 @@
 | POST | /auth/login | 로그인, 토큰 쿠키 발급 (실패 시 계정 존재 여부와 무관하게 401) | ✗ | 15분 10회 |
 | POST | /auth/refresh | Access Token 재발급 (Refresh Token 쿠키) | ✗ | |
 | POST | /auth/logout | 로그아웃, 기존 Refresh Token 전부 무효화 | ✗ | |
-| GET | /auth/me | 내 정보 (프로필 포함) + `consent` (현재 버전 약관·방침 동의 상태, 아래 참고) | ✓ | |
+| GET | /auth/me | 내 정보 (프로필 포함) + `hasPassword`(비밀번호 설정 여부, 소셜 가입 계정은 false) + `consent` (현재 버전 약관·방침 동의 상태, 아래 참고) | ✓ | |
 | PATCH | /auth/me | 프로필 수정 — 이름·닉네임·희망 직무·경력 단계·경력 연수·관심 스택·`reminderEnabled`(마감일·면접 D-1 리마인더, boolean, 기본 꺼짐)만 (보낸 항목만 반영, 선택 항목은 `null` 로 삭제, 그 외 필드는 400) | ✓ | |
-| PATCH | /auth/me/password | 비밀번호 변경 — `currentPassword`·`newPassword`(8자 이상, 현재와 달라야 함). 다른 기기의 Refresh Token 은 무효화하고, 요청한 기기에는 새 토큰 쿠키를 발급해 로그인 유지 | ✓ | 15분 10회 |
-| DELETE | /auth/me | 회원 탈퇴 — body `password`. 연결 데이터를 모두 삭제하고 토큰 쿠키를 지움 (아래 참고) | ✓ | 15분 10회 |
+| PATCH | /auth/me/password | 비밀번호 변경 — `currentPassword`·`newPassword`(8자 이상, 현재와 달라야 함). 비밀번호가 없는 소셜 가입 계정은 `currentPassword` 없이 설정. 다른 기기의 Refresh Token 은 무효화하고, 요청한 기기에는 새 토큰 쿠키를 발급해 로그인 유지 | ✓ | 15분 10회 |
+| DELETE | /auth/me | 회원 탈퇴 — body `password`, 비밀번호가 없는 소셜 가입 계정은 `email`(가입 이메일, 대소문자 무시). 연결 데이터를 모두 삭제하고 토큰 쿠키를 지움 (아래 참고) | ✓ | 15분 10회 |
+| GET | /auth/me/oauth-accounts | 연결된 소셜 로그인 목록 `[{ provider, email, createdAt }]` (제공자 쪽 고유 ID 는 돌려주지 않음) | ✓ | |
+| DELETE | /auth/me/oauth-accounts/:provider | 소셜 로그인 연결 해제 (`google`·`github`·`kakao`). 연결 안 됨·없는 제공자 404, 비밀번호가 없는 계정의 마지막 연결 400 | ✓ | |
 | POST | /auth/me/consents | 현재 버전 약관·방침 재동의 — body `{ agreeTerms: true, agreePrivacy: true }` (strict). 이미 동의한 버전은 다시 기록하지 않음. 응답은 동의 상태 | ✓ | |
 | GET | /auth/me/export | 내 데이터 내보내기 — JSON 파일 (`Content-Disposition: attachment; filename="careerhub-export-YYYYMMDD.json"`, `Cache-Control: no-store`) | ✓ | 15분 10회 |
 | POST | /auth/forgot-password | 비밀번호 재설정 메일 발송 (등록 여부와 무관하게 동일 응답) | ✗ | 15분 10회 |
 | POST | /auth/reset-password | 토큰으로 비밀번호 재설정, 기존 Refresh Token 무효화 | ✗ | 15분 10회 |
 | POST | /auth/find-email/request | 휴대폰 인증번호 발송 (등록 여부와 무관하게 동일 응답) | ✗ | 15분 10회 |
 | POST | /auth/find-email/verify | 인증번호 확인 후 이메일 반환 (5분 만료, 코드당 5회) | ✗ | 15분 10회 |
+
+소셜 로그인 (D2):
+
+| Method | URL | 설명 | 인증 | 요청 제한 |
+| --- | --- | --- | --- | --- |
+| GET | /auth/oauth/providers | 켜진 제공자 `{ providers: ["google", ...], mock }` | ✗ | |
+| GET | /auth/oauth/:provider | 시작 — state 서명 쿠키(`oauthState`, 10분, HttpOnly·SameSite=Lax·Path=/)를 심고 제공자 인증 화면으로 302. 꺼진 제공자 404. **브라우저 이동으로 호출** | ✗ | 15분 30회 |
+| GET | /auth/oauth/:provider/callback | 콜백 — 프론트로 302 (아래 결과) | ✗ | 15분 30회 |
+| GET | /auth/oauth/pending | 가입 대기 정보 `{ provider, email, name }` (가입 대기 쿠키 `oauthSignup`, 15분). 없거나 만료 404 | ✗ | |
+| POST | /auth/oauth/complete | 가입 완료 — body `{ name, nickname, agreeTerms: true, agreePrivacy: true }` (strict). 비밀번호 없는 계정 + 연결 + 현재 버전 동의를 함께 만들고 토큰 쿠키 발급(201). 가입 대기 쿠키 없음·만료 400, 그 사이 같은 이메일(대소문자 무시)·제공자 계정 가입 409 | ✗ | 15분 30회 |
+| GET | /auth/oauth/mock/authorize · /auth/oauth/mock/approve | 가짜 제공자 인증 화면·제출 (개발용, `OAUTH_MOCK=true` 이고 운영이 아닐 때만, 아니면 404) | ✗ | |
+
+- 켜지는 제공자: `OAUTH_MOCK=true`(운영 제외)면 셋 다 가짜 제공자. 아니면 `GOOGLE_CLIENT_ID`+`SECRET`, `GITHUB_CLIENT_ID`+`SECRET`, `KAKAO_CLIENT_ID`(시크릿 선택)가 있는 제공자만. 콜백 주소는 `<OAUTH_REDIRECT_BASE_URL>/auth/oauth/<provider>/callback` 로 제공자 앱에 등록합니다 (운영은 `/api` 프리픽스 포함).
+- 콜백 처리 순서: ① state 쿠키가 없거나·만료·다른 제공자로 시작·값이 다르면 `invalid_state` ② 이미 연결된 제공자 계정이면 로그인 ③ 제공자가 **확인한** 이메일과 같은 기존 계정(대소문자 무시)이 있으면 연결 후 로그인 ④ 확인된 이메일의 새 사용자면 가입 대기. 이메일이 없거나 확인되지 않았으면 연결·가입 모두 하지 않습니다(`email_unverified`).
+- 이메일 확인 기준: Google `email_verified`, GitHub 이메일 목록의 대표 이메일 `verified`, 카카오 `is_email_valid` 와 `is_email_verified` 둘 다.
+- 결과 이동: 로그인 `FRONTEND_URL/oauth/callback`(토큰 쿠키 발급), 가입 대기 `/oauth/signup`, 실패 `/login?oauthError=<코드>` — `invalid_state`·`cancelled`(제공자 화면에서 취소)·`unavailable`·`provider_error`(토큰 교환·프로필 조회 실패)·`email_unverified`·`already_linked`(이 사용자에게 같은 제공자의 다른 계정이 이미 연결됨).
+- 같은 제공자 계정의 동시 콜백은 유일 제약으로 연결 1건만 만들고 모두 로그인합니다. 동시 연결 해제는 사용자 행을 `FOR UPDATE` 로 잠가 마지막 수단이 사라지지 않게 합니다 (로컬 실제 DB 로 확인).
+- state·가입 대기 토큰은 `JWT_SECRET` 에서 따로 파생한 키로 서명하므로 Access Token 자리에 넣어도 인증되지 않습니다.
+- 비밀번호가 없는 계정: 비밀번호 로그인은 계정 없음과 같은 401, "비밀번호 찾기" 메일로도 비밀번호를 만들 수 있습니다. 로그인한 상태에서 새 제공자를 연결하는 기능은 없습니다 (같은 이메일로 소셜 로그인하면 자동 연결).
+- 실제 제공자(Google·GitHub·카카오) 호출은 앱 등록 전이라 응답 형식 매핑을 단위 테스트로만 확인했습니다.
 
 약관 동의 (D1):
 
@@ -36,12 +58,12 @@
 
 내 데이터 내보내기:
 
-- 본인 행만 사용자 관계로 읽습니다: `profile`, `consents`, `studies`, `projects`, `applications`(+`statusHistories`·`interviews`), `jobPostings`, `jobFitAnalyses`, `resumes`(`id`·`fileName`·`version`·`createdAt`), `resumeAnalyses`, `aiAnalyses`, `mockInterviewSessions`(+`turns`), `aiUsages`. 최상위에 `format: "careerhub-export"`, `formatVersion: 1`, `exportedAt`.
+- 본인 행만 사용자 관계로 읽습니다: `profile`, `consents`, `oauthAccounts`(`provider`·`email`·`createdAt`), `studies`, `projects`, `applications`(+`statusHistories`·`interviews`), `jobPostings`, `jobFitAnalyses`, `resumes`(`id`·`fileName`·`version`·`createdAt`), `resumeAnalyses`, `aiAnalyses`, `mockInterviewSessions`(+`turns`), `aiUsages`. 최상위에 `format: "careerhub-export"`, `formatVersion: 1`, `exportedAt`.
 - 빼는 값: 비밀번호 해시, 휴대폰 인증번호·재설정 토큰·토큰 버전, 이력서 저장 경로(`fileUrl`)와 이력서 원본 파일, 리마인더 발송 기록.
 
 비밀번호 변경·회원 탈퇴:
 
-- 비밀번호가 틀리면 **400** `"비밀번호가 올바르지 않습니다."` 입니다. 401 은 프론트에서 토큰 만료로 보고 재발급을 시도하므로 쓰지 않습니다.
+- 비밀번호가 틀리면 **400** `"비밀번호가 올바르지 않습니다."` 입니다. 비밀번호가 있는 계정이 비밀번호를 보내지 않으면 400 `"비밀번호를 입력해주세요."`, 소셜 가입 계정의 이메일이 다르면 400 `"가입한 이메일이 일치하지 않습니다."` 입니다. 401 은 프론트에서 토큰 만료로 보고 재발급을 시도하므로 쓰지 않습니다.
 - 두 요청 모두 strict 스키마라 정의되지 않은 필드가 있으면 400 입니다. 계정이 이미 없으면 404 입니다.
 - 회원 탈퇴는 한 트랜잭션에서 사용자 행을 `FOR UPDATE` 로 잠근 뒤 학습 기록·프로젝트·AI 생성 결과·지원 내역(단계 기록·면접 포함)·이력서(분석 기록 포함)·채용 공고(적합도 분석 포함)·사용자를 지웁니다. 탈퇴 도중 들어온 생성 요청은 잠금이 풀린 뒤 실패합니다.
 - 이력서 S3 파일은 DB 커밋 뒤에 지웁니다. **S3 삭제가 실패해도 탈퇴는 완료(200)** 되고, 지우지 못한 key 는 서버 error 로그(`resume file cleanup failed after account deletion`)에 남아 수동으로 정리합니다.

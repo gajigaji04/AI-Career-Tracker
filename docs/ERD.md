@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | id | String (PK) | 사용자 ID |
 | email | String (unique) | 로그인 이메일 |
-| password | String | bcrypt 해시 |
+| password | String? | bcrypt 해시. 소셜 로그인으로만 가입한 사용자는 null (비밀번호 로그인 불가, 프로필에서 설정 가능) |
 | name | String | 이름 |
 | nickname | String | 닉네임 |
 | jobTitle | String? | 희망 직무 |
@@ -269,6 +269,23 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 
 ---
 
+## OAuthAccount
+
+소셜 로그인 연결 (D2). 제공자가 확인한 이메일로 기존 계정에 자동 연결하거나, 소셜 가입 때 사용자와 함께 만듭니다.
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 연결 ID |
+| provider | Enum | GOOGLE, GITHUB, KAKAO |
+| providerAccountId | String | 제공자의 사용자 고유 ID (로그인 때 이 값으로 찾는다, 응답·내보내기에는 넣지 않음) |
+| email | String? | 연결할 때 제공자가 준 이메일 (표시용) |
+| createdAt | DateTime | 연결 시각 |
+| userId | String (FK → User, **ON DELETE CASCADE**) | 연결된 사용자 |
+
+유일 제약: `(provider, providerAccountId)` — 제공자 계정 하나는 사용자 한 명에게만, `(userId, provider)` — 사용자는 제공자마다 계정 하나만
+
+---
+
 ## MockInterviewSession
 
 모의 면접 세션. 질문·답변·피드백은 턴(`MockInterviewTurn`)에 쌓습니다. 사용자·지원 내역 삭제 시 함께 삭제됩니다 (CASCADE).
@@ -314,6 +331,7 @@ User (1)
 ├── AiUsage (N)          ← 기능별 일일 한도 집계용 (CASCADE)
 ├── ReminderDispatch (N) ← 리마인더 발송 기록 (CASCADE, 유일 제약)
 ├── UserConsent (N)      ← 약관·방침 버전별 동의 기록 (CASCADE, (userId, type, version) 유일)
+├── OAuthAccount (N)     ← 소셜 로그인 연결 (CASCADE, (provider, providerAccountId)·(userId, provider) 유일)
 ├── MockInterviewSession (N) ← 모의 면접 세션 (CASCADE)
 │   └── MockInterviewTurn (N) ← 세션 삭제 시 함께 삭제 (CASCADE, (sessionId, seq) 유일)
 └── AiAnalysis (N)

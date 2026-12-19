@@ -58,12 +58,14 @@
 ### 인증
 
 - 회원가입 / 로그인 (이메일 + 비밀번호)
+- 소셜 로그인 (Google·GitHub·카카오) — 제공자가 확인한 이메일만 받고, 같은 이메일의 기존 계정에는 자동 연결합니다. 처음이면 닉네임·필수 약관 동의를 받아 비밀번호 없는 계정으로 가입합니다. 로컬·테스트는 가짜 제공자(`OAUTH_MOCK=true`, 운영에서는 꺼짐)로 동작하고, 실제 제공자는 클라이언트 ID·시크릿을 설정한 것만 켜집니다 (실제 제공자 연동은 앱 등록 전이라 미검증)
+- 프로필에서 연결된 소셜 로그인 목록 확인·해제 (비밀번호가 없는 계정의 마지막 연결은 해제 불가), 소셜 가입 계정의 비밀번호 설정
 - JWT 기반 인증 (Access Token + Refresh Token, httpOnly 쿠키, 로그아웃·비밀번호 재설정·변경 시 기존 Refresh Token 일괄 무효화)
 - 비밀번호 찾기 / 재설정 (Resend를 통한 이메일 인증, 1회용 만료 토큰)
 - 아이디(이메일) 찾기 (휴대폰 인증번호, 5분 만료 · 코드당 5회 시도 제한)
 - 프로필 수정 (이름·닉네임·희망 직무·경력 수준·경력 연차·관심 기술 스택, 사이드바 계정 영역에서 진입) — 이메일·전화번호는 바꿀 수 없음
 - 비밀번호 변경 (현재 비밀번호 확인, 다른 기기는 로그아웃되고 지금 기기는 로그인 유지)
-- 회원 탈퇴 (비밀번호 재확인 후 학습·프로젝트·지원 내역·이력서·채용 공고·AI 결과 등 모든 데이터와 이력서 파일 삭제)
+- 회원 탈퇴 (비밀번호 재확인 — 소셜 가입 계정은 가입 이메일 재입력 — 후 학습·프로젝트·지원 내역·이력서·채용 공고·AI 결과 등 모든 데이터와 이력서 파일 삭제)
 - 약관·개인정보처리방침 동의 — 가입 때 필수 동의를 문서 버전과 함께 기록하고, 문서 버전이 바뀌거나 동의 기록이 없는 기존 사용자는 다음 접속 때 재동의 화면을 거칩니다 (이전 버전 동의 기록은 남김). 약관 본문은 아직 자리 표시
 - 내 데이터 내보내기 — 프로필·동의 기록·학습·프로젝트·지원 내역·채용 공고·AI 결과·모의 면접 등 본인 데이터를 JSON 파일로 내려받기 (비밀번호 해시·인증 토큰·이력서 원본 파일 제외)
 
@@ -306,6 +308,7 @@ erDiagram
     USER ||--o{ AI_ANALYSIS : "요청"
     USER ||--o{ AI_USAGE : "호출 시도 기록"
     USER ||--o{ USER_CONSENT : "약관 동의"
+    USER ||--o{ OAUTH_ACCOUNT : "소셜 로그인 연결"
     APPLICATION ||--o{ AI_ANALYSIS : "기반"
     APPLICATION ||--o{ APPLICATION_STATUS_HISTORY : "단계 변경 기록"
     APPLICATION ||--o{ INTERVIEW : "면접 일정"
@@ -319,7 +322,7 @@ erDiagram
         string id PK
         string email UK
         string phone UK
-        string password
+        string password "소셜 가입은 null"
         string name
         string nickname
         string jobTitle
@@ -436,6 +439,14 @@ erDiagram
         string version
         datetime agreedAt
     }
+    OAUTH_ACCOUNT {
+        string id PK
+        string userId FK
+        enum provider
+        string providerAccountId
+        string email
+        datetime createdAt
+    }
 ```
 
 - `RESUME` 는 `(userId, version)` 유니크 — 같은 사용자의 이력서 버전 중복 방지
@@ -446,6 +457,7 @@ erDiagram
 - `RESUME_ANALYSIS → RESUME` 은 `ON DELETE CASCADE`, `→ JOB_POSTING`(기준 공고)은 `ON DELETE SET NULL` — 공고를 지워도 분석 기록은 남음
 - `AI_USAGE → USER` 는 `ON DELETE CASCADE` — 기능별 일일 한도 집계용 호출 시도 기록, 회원 탈퇴 시 함께 삭제
 - `USER_CONSENT` 는 `(userId, type, version)` 유니크 + `→ USER` `ON DELETE CASCADE` — 약관(`TERMS`)·개인정보처리방침(`PRIVACY`) 버전별 동의 기록
+- `OAUTH_ACCOUNT` 는 `(provider, providerAccountId)`·`(userId, provider)` 유니크 + `→ USER` `ON DELETE CASCADE` — 제공자 계정 하나는 사용자 한 명에게만, 사용자는 제공자마다 하나만 연결
 
 전체 컬럼 설명은 [docs/ERD.md](./docs/ERD.md) 참고.
 
@@ -472,8 +484,12 @@ erDiagram
 | POST | `/auth/find-email/verify` | 인증번호 확인 후 이메일 반환 | ✗ |
 | GET | `/auth/me` | 내 정보 조회 (프로필 포함) | ✓ |
 | PATCH | `/auth/me` | 프로필 수정 (이름·닉네임·희망 직무·경력·관심 스택) | ✓ |
-| PATCH | `/auth/me/password` | 비밀번호 변경 (현재 비밀번호 확인, 다른 기기 Refresh Token 무효화) | ✓ |
-| DELETE | `/auth/me` | 회원 탈퇴 (비밀번호 재확인, 연결 데이터·이력서 파일 삭제) | ✓ |
+| PATCH | `/auth/me/password` | 비밀번호 변경 (현재 비밀번호 확인, 다른 기기 Refresh Token 무효화). 소셜 가입 계정은 현재 비밀번호 없이 설정 | ✓ |
+| DELETE | `/auth/me` | 회원 탈퇴 (비밀번호 또는 소셜 가입 계정은 가입 이메일 재확인, 연결 데이터·이력서 파일 삭제) | ✓ |
+| GET | `/auth/oauth/providers` | 켜진 소셜 로그인 제공자 | ✗ |
+| GET | `/auth/oauth/:provider` · `/:provider/callback` | 소셜 로그인 시작(state 쿠키) · 콜백(로그인·자동 연결·가입 대기 → 프론트로 이동) | ✗ |
+| GET / POST | `/auth/oauth/pending` · `/auth/oauth/complete` | 소셜 가입 대기 정보 · 가입 완료(닉네임·필수 약관 동의) | ✗ (가입 대기 쿠키) |
+| GET / DELETE | `/auth/me/oauth-accounts` · `/:provider` | 연결된 소셜 로그인 목록 · 연결 해제 | ✓ |
 | POST | `/auth/me/consents` | 현재 버전 약관·개인정보처리방침 재동의 | ✓ |
 | GET | `/auth/me/export` | 내 데이터 내보내기 (JSON 파일) | ✓ |
 | GET / POST | `/studies` | 학습 기록 목록 조회(`cursor`·`limit`·`q`·`from`·`to`) / 생성 | ✓ |
@@ -623,7 +639,12 @@ docker compose up -d
 | `JWT_SECRET` | Access Token 서명 키 |
 | `JWT_REFRESH_SECRET` | Refresh Token 서명 키 |
 | `ALLOWED_ORIGIN` | CORS 허용 Origin (프론트엔드 URL) |
-| `FRONTEND_URL` | 비밀번호 재설정 메일 내 링크에 사용되는 프론트엔드 주소 |
+| `FRONTEND_URL` | 비밀번호 재설정 메일 링크·소셜 로그인 결과 화면에 쓰는 프론트엔드 주소 |
+| `OAUTH_MOCK` | `true` 면 가짜 소셜 로그인 제공자 사용 (로컬·테스트용, `NODE_ENV=production` 에서는 무시) |
+| `OAUTH_REDIRECT_BASE_URL` | 제공자가 돌아올 백엔드 주소 (운영은 `/api` 프리픽스 포함). 콜백: `<값>/auth/oauth/<provider>/callback` |
+| `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` | Google 소셜 로그인 (둘 다 있을 때만 켜짐) |
+| `GITHUB_CLIENT_ID` · `GITHUB_CLIENT_SECRET` | GitHub 소셜 로그인 (둘 다 있을 때만 켜짐) |
+| `KAKAO_CLIENT_ID` · `KAKAO_CLIENT_SECRET` | 카카오 소셜 로그인 (ID 만 있어도 켜짐, 시크릿 선택) |
 | `GROQ_API_KEY` | AI 분석(Groq) API 키 |
 | `RESEND_API_KEY` | 이메일 발송(Resend) API 키 |
 | `RESEND_FROM_EMAIL` | 이메일 발신 주소 |
@@ -741,6 +762,7 @@ Vercel/Render 같은 더 쉬운 선택지가 있었지만, "배포해봤다"라�
 
 - **토큰 갱신 공유 (`api/axios.ts`):** Access Token 이 만료된 뒤 여러 요청이 동시에 401 을 받아도 `/auth/refresh` 는 한 번만 보내고, 나머지 요청은 같은 결과를 기다렸다가 재시도합니다. 갱신에 실패하면 기다리던 요청이 모두 실패하고, 앱 화면(`/app`)에서만 로그인 화면으로 이동합니다(공개 화면에서 이동하면 새로고침이 반복되므로).
 - **라우트 가드 (`routes/guards.tsx`):** `/app/*` 은 `RequireAuth` 가 세션(`/auth/me`)을 확인해 401·403 이면 원래 경로를 담아 로그인 화면으로 보내고, 로그인 후 그 경로로 돌아옵니다. 서버 오류일 때는 로그인 화면으로 보내지 않고 "다시 시도"를 보여 줍니다. 로그인·회원가입은 `GuestOnly` 가 이미 로그인한 사용자를 대시보드로 보냅니다.
+- **소셜 로그인:** 버튼은 서버 시작 주소로 가는 링크입니다. 서버가 state 를 서명 쿠키(10분)에 담아 두고 콜백에서 대조한 뒤, 결과에 따라 `/oauth/callback`(로그인 쿠키 발급), `/oauth/signup`(가입 대기 쿠키 15분), `/login?oauthError=<코드>` 로 보냅니다. 두 화면은 `GuestOnly` 아래에 있어서 세션이 생기면 바로 대시보드로 넘어갑니다. state·가입 대기 토큰은 Access Token 과 다른 키로 서명해 서로 바꿔 쓸 수 없습니다.
 - **세션 캐시:** 로그인 성공 시 세션 조회를 다시 하고, 로그아웃 시 React Query 캐시 전체를 비워 이전 사용자 데이터가 남지 않게 합니다.
 
 ---
@@ -855,13 +877,13 @@ PW_CHANNEL=chrome npm test   # 시스템 Chrome 사용 (또는 npx playwright in
 
 | 구분 | 테스트 파일 | 케이스 | 대상 |
 | --- | --- | --- | --- |
-| Backend | 31개 | 501개 | 서비스 유닛 테스트(auth·아이디 찾기·약관 동의·데이터 내보내기·study·project·application·resume·ai·aiUsage·mockInterview·reminder·dashboard·sms·calendar·공개 채용 공고·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) + 관측(요청 id·로그의 쿠키·인증 헤더 가림·500 오류 추적 연결 지점) + 관리자 집계(한국 시간 날짜 버킷·403) |
-| Frontend | 34개 | 370개 | cursor 목록 화면 (이력서·이력서 분석·AI 생성 기록: 더 보기·중복 제거·마지막 페이지·오류 재시도·빈 목록·전환 시 이전 기록 차단), 공통 `Modal` 포커스 유지·최신 `onClose` 호출, 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시, 모의 면접 화면(시작·답변·피드백·종료·지난 세션 이어하기), 약관 재동의 화면·회원가입 필수 동의·데이터 내보내기, 약관 자리 표시 화면, 관리자 화면(기간 전환·일반 사용자 차단·403·빈 상태)·관리자 메뉴 |
+| Backend | 33개 | 559개 | 서비스 유닛 테스트(auth·아이디 찾기·약관 동의·데이터 내보내기·study·project·application·resume·ai·aiUsage·mockInterview·reminder·dashboard·sms·calendar·공개 채용 공고·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) + 관측(요청 id·로그의 쿠키·인증 헤더 가림·500 오류 추적 연결 지점) + 관리자 집계(한국 시간 날짜 버킷·403) + 소셜 로그인(제공자 응답 매핑·state 확인·자동 연결·가입 완료·연결 해제·비밀번호 없는 계정) |
+| Frontend | 35개 | 394개 | cursor 목록 화면 (이력서·이력서 분석·AI 생성 기록: 더 보기·중복 제거·마지막 페이지·오류 재시도·빈 목록·전환 시 이전 기록 차단), 공통 `Modal` 포커스 유지·최신 `onClose` 호출, 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시, 모의 면접 화면(시작·답변·피드백·종료·지난 세션 이어하기), 약관 재동의 화면·회원가입 필수 동의·데이터 내보내기, 약관 자리 표시 화면, 관리자 화면(기간 전환·일반 사용자 차단·403·빈 상태)·관리자 메뉴, 소셜 로그인 버튼·실패 안내·소셜 가입 완료 화면·프로필 연결 관리·비밀번호 설정·이메일로 탈퇴 확인 |
 | E2E | 1개 | 1개 (6단계) | 회원가입(필수 약관 동의) → 로그인 → 학습 기록 → 지원 추가 → AI 자소서 생성(가짜 Groq, 프롬프트 내용 확인) → 회원 탈퇴 |
 
 - 커버리지(statements 기준, 2026-12-19 재측정)
-  - 백엔드: 전체 94.0% · `services/` 97.7% · `controllers/` 73.9%. 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
-  - 프론트엔드: 전체 84.3% · `api/` 92.5% · `hooks/` 97.5% · `pages/` 72.9%. 화면(`pages/`)은 핵심 화면 위주로 테스트하고 있습니다.
+  - 백엔드: 전체 94.7% · `services/` 97.8% · `controllers/` 79.2%. 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
+  - 프론트엔드: 전체 84.6% · `api/` 93.1% · `hooks/` 97.4% · `pages/` 73.4%. 화면(`pages/`)은 핵심 화면 위주로 테스트하고 있습니다.
   - 위 계층별 80% 기준은 CI 에서 강제합니다.
 - 통합 테스트는 단위 테스트가 잡지 못하는 문제(미들웨어 누락, 의존성 override 로 인한 런타임 오류)를 실제로 잡아낸 이력이 있습니다.
 - DB 는 테스트에서 mock 으로 대체합니다. 마이그레이션·FK 동작은 로컬 Postgres(`docker-compose.dev.yml`)에 적용해서 따로 확인합니다.

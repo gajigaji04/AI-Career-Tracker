@@ -29,7 +29,8 @@ enum UserRole {
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
-  password  String
+  // bcrypt 해시. 소셜 로그인으로만 가입한 사용자는 null (비밀번호 로그인 불가, 프로필에서 비밀번호를 설정할 수 있다)
+  password  String?
   name       String
   nickname   String
 
@@ -69,6 +70,7 @@ model User {
   mockInterviewSessions MockInterviewSession[]
   reminderDispatches ReminderDispatch[]
   consents     UserConsent[]
+  oauthAccounts OAuthAccount[]
 }
 
 model Study {
@@ -483,4 +485,28 @@ model UserConsent {
   user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, type, version])
+}
+
+enum OAuthProvider {
+  GOOGLE
+  GITHUB
+  KAKAO
+}
+
+// 소셜 로그인 연결 (D2). 제공자 계정 하나는 사용자 한 명에게만, 사용자는 제공자마다 계정 하나만 연결한다
+model OAuthAccount {
+  id                String        @id @default(uuid())
+  provider          OAuthProvider
+  // 제공자의 사용자 고유 ID (이메일은 바뀔 수 있어서 이 값으로 찾는다)
+  providerAccountId String
+  // 연결할 때 제공자가 준 이메일 (표시용, 없을 수 있음)
+  email             String?
+  createdAt         DateTime      @default(now())
+
+  // 회원 탈퇴 시 연결도 함께 삭제
+  userId            String
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@unique([userId, provider])
 }

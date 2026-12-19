@@ -53,15 +53,18 @@ export const useAgreeConsents = () => {
 };
 
 export const useChangePassword = () => {
+  const queryClient = useQueryClient();
   const { showToast } = useToast();
 
   return useMutation({
     mutationFn: changePassword,
     onSuccess: () => {
-      showToast("비밀번호를 변경했습니다. 다른 기기에서는 다시 로그인해야 합니다.");
+      showToast("비밀번호를 저장했습니다. 다른 기기에서는 다시 로그인해야 합니다.");
+      // 소셜 가입 계정이 처음 설정했으면 hasPassword 가 바뀐다
+      queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
     },
     onError: (error) => {
-      showToast(getErrorMessage(error, "비밀번호 변경에 실패했습니다. 다시 시도해주세요."), "error");
+      showToast(getErrorMessage(error, "비밀번호 저장에 실패했습니다. 다시 시도해주세요."), "error");
     },
   });
 };

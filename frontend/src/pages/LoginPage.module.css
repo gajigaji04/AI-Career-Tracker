@@ -54,6 +54,11 @@
   margin-bottom: 0;
 }
 
+/* 폼 밖(헤더 아래)에 놓이는 오류 안내 */
+.notice {
+  margin-bottom: var(--space-5);
+}
+
 .error {
   border-color: var(--color-danger-border);
   background: var(--color-danger-subtle);

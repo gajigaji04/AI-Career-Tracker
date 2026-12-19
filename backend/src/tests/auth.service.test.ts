@@ -9,6 +9,8 @@ import {
   updateProfile,
   changePassword,
   deleteAccount,
+  listOAuthAccounts,
+  unlinkOAuthAccount,
 } from "../services/auth.service";
 
 // ─── 1. 모듈 Mock 선언 ────────────────────────────────────────────────────────
@@ -28,6 +30,7 @@ vi.mock("../prisma/prisma", () => ({
     project: { deleteMany: vi.fn() },
     resume: { findMany: vi.fn(), deleteMany: vi.fn() },
     userConsent: { findMany: vi.fn(), createMany: vi.fn() },
+    oAuthAccount: { findMany: vi.fn(), delete: vi.fn() },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   },
@@ -241,6 +244,19 @@ describe("AuthService", () => {
   });
 
   // ── refreshAccessToken() ──────────────────────────────────────────────────────
+  describe("login() — 소셜 가입 계정", () => {
+    it("비밀번호가 없는 계정은 더미 해시와 비교해 계정 없음과 같은 401 로 응답한다", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue({ ...fakeUser, password: null } as never);
+      mockBcrypt.compare.mockResolvedValue(false as never);
+
+      await expect(login(fakeUser.email, "anything")).rejects.toMatchObject({
+        statusCode: 401,
+        message: "이메일 또는 비밀번호가 올바르지 않습니다.",
+      });
+      expect(mockBcrypt.compare).toHaveBeenCalledWith("anything", expect.stringMatching(/^\$2b\$10\$/));
+    });
+  });
+
   describe("refreshAccessToken()", () => {
     it("tokenVersion이 일치하면 새 accessToken을 반환해야 한다", async () => {
       mockJwt.verify.mockReturnValue({
@@ -360,14 +376,17 @@ describe("AuthService — 프로필", () => {
     createdAt: new Date(),
   };
 
-  it("getMe() 는 비밀번호·토큰 필드 없이 프로필 항목과 현재 약관 동의 상태를 함께 조회해야 한다", async () => {
-    mockPrismaUser.findUnique.mockResolvedValue(profile as never);
+  it("getMe() 는 비밀번호·토큰 필드 없이 프로필 항목·비밀번호 설정 여부·현재 약관 동의 상태를 함께 조회해야 한다", async () => {
+    mockPrismaUser.findUnique.mockResolvedValue({ ...profile, password: "hashed_password" } as never);
     vi.mocked(prisma.userConsent.findMany).mockResolvedValue([] as never);
 
     const result = await getMe(fakeUser.id);
 
+    // 비밀번호 해시는 응답에 넣지 않고 설정 여부만 돌려준다
+    expect(result).not.toHaveProperty("password");
     expect(result).toEqual({
       ...profile,
+      hasPassword: true,
       consent: {
         required: true,
         terms: { currentVersion: TERMS_VERSION, agreedAt: null },
@@ -382,13 +401,13 @@ describe("AuthService — 프로필", () => {
       yearsOfExperience: true,
       interestedStack: true,
     });
-    expect(select).not.toHaveProperty("password");
     expect(select).not.toHaveProperty("tokenVersion");
     expect(select).not.toHaveProperty("phone");
   });
 
   it("updateProfile() 는 보낸 항목만 반영하고 null 로 선택 항목을 지울 수 있어야 한다", async () => {
-    mockPrismaUser.update.mockResolvedValue(profile as never);
+    // 소셜 가입 계정(비밀번호 없음)도 hasPassword 만 돌려준다
+    mockPrismaUser.update.mockResolvedValue({ ...profile, password: null } as never);
 
     const result = await updateProfile(fakeUser.id, {
       nickname: "새닉네임",
@@ -396,7 +415,7 @@ describe("AuthService — 프로필", () => {
       yearsOfExperience: null,
     });
 
-    expect(result).toEqual(profile);
+    expect(result).toEqual({ ...profile, hasPassword: false });
     expect(mockPrismaUser.update).toHaveBeenCalledWith({
       where: { id: fakeUser.id },
       data: { nickname: "새닉네임", jobTitle: null, yearsOfExperience: null },
@@ -513,6 +532,68 @@ describe("AuthService — 비밀번호 변경·회원 탈퇴", () => {
     });
   });
 
+  describe("changePassword() — 비밀번호 설정", () => {
+    it("비밀번호가 없는 계정은 현재 비밀번호 확인 없이 새 비밀번호를 설정한다", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue({ email: fakeUser.email, password: null } as never);
+      mockBcrypt.hash.mockResolvedValue("new_hashed_password" as never);
+      mockPrismaUser.update.mockResolvedValue({ id: fakeUser.id, tokenVersion: 1 } as never);
+      mockJwt.sign.mockReturnValueOnce("a" as never).mockReturnValueOnce("r" as never);
+
+      await changePassword(fakeUser.id, undefined, "newPassword1");
+
+      expect(mockBcrypt.compare).not.toHaveBeenCalled();
+      expect(mockPrismaUser.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ password: "new_hashed_password" }) }),
+      );
+    });
+
+    it("비밀번호가 있는 계정이 현재 비밀번호를 보내지 않으면 400 이고 바꾸지 않는다", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(fakeUser as never);
+
+      await expect(changePassword(fakeUser.id, undefined, "newPassword1")).rejects.toMatchObject({
+        statusCode: 400,
+        message: "비밀번호를 입력해주세요.",
+      });
+      expect(mockPrismaUser.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("deleteAccount() — 소셜 가입 계정", () => {
+    const socialUser = { email: "Social@Example.com", password: null };
+
+    it("비밀번호가 없는 계정은 가입 이메일(대소문자·앞뒤 공백 무시)로 본인 확인 후 탈퇴한다", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(socialUser as never);
+      vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: fakeUser.id }] as never);
+      vi.mocked(prisma.resume.findMany).mockResolvedValue([] as never);
+
+      await deleteAccount(fakeUser.id, { email: " social@example.com " });
+
+      expect(mockBcrypt.compare).not.toHaveBeenCalled();
+      expect(mockPrismaUser.delete).toHaveBeenCalledWith({ where: { id: fakeUser.id } });
+    });
+
+    it("이메일이 다르거나 비밀번호만 보내면 400 이고 지우지 않는다", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(socialUser as never);
+
+      await expect(deleteAccount(fakeUser.id, { email: "other@example.com" })).rejects.toMatchObject({
+        statusCode: 400,
+        message: "가입한 이메일이 일치하지 않습니다.",
+      });
+      await expect(deleteAccount(fakeUser.id, { password: "password1234" })).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("비밀번호가 있는 계정은 이메일로 탈퇴할 수 없다", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(fakeUser as never);
+
+      await expect(deleteAccount(fakeUser.id, { email: fakeUser.email })).rejects.toMatchObject({
+        statusCode: 400,
+        message: "비밀번호를 입력해주세요.",
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
   describe("deleteAccount()", () => {
     const FILE_URLS = [
       "https://bucket.s3.ap-northeast-2.amazonaws.com/resumes/user-id-123/1-a.pdf",
@@ -529,7 +610,7 @@ describe("AuthService — 비밀번호 변경·회원 탈퇴", () => {
     it("사용자 행을 잠근 뒤 연결 데이터를 자식 → 부모 순서로 지우고, 커밋 뒤 이력서 파일을 정리한다", async () => {
       arrangeValidUser();
 
-      await deleteAccount(fakeUser.id, "password1234");
+      await deleteAccount(fakeUser.id, { password: "password1234" });
 
       const where = { where: { userId: fakeUser.id } };
       expect(prisma.resume.findMany).toHaveBeenCalledWith({ ...where, select: { fileUrl: true } });
@@ -558,7 +639,7 @@ describe("AuthService — 비밀번호 변경·회원 탈퇴", () => {
       mockPrismaUser.findUnique.mockResolvedValue(fakeUser as never);
       mockBcrypt.compare.mockResolvedValue(false as never);
 
-      await expect(deleteAccount(fakeUser.id, "wrong")).rejects.toMatchObject({
+      await expect(deleteAccount(fakeUser.id, { password: "wrong" })).rejects.toMatchObject({
         statusCode: 400,
         message: "비밀번호가 올바르지 않습니다.",
       });
@@ -570,7 +651,7 @@ describe("AuthService — 비밀번호 변경·회원 탈퇴", () => {
       arrangeValidUser();
       vi.mocked(prisma.$queryRaw).mockResolvedValue([] as never);
 
-      await expect(deleteAccount(fakeUser.id, "password1234")).rejects.toMatchObject({ statusCode: 404 });
+      await expect(deleteAccount(fakeUser.id, { password: "password1234" })).rejects.toMatchObject({ statusCode: 404 });
       expect(prisma.aiAnalysis.deleteMany).not.toHaveBeenCalled();
       expect(mockPrismaUser.delete).not.toHaveBeenCalled();
       expect(mockRemoveResumeFiles).not.toHaveBeenCalled();
@@ -580,8 +661,73 @@ describe("AuthService — 비밀번호 변경·회원 탈퇴", () => {
       arrangeValidUser();
       mockPrismaUser.delete.mockRejectedValue(new Error("db down"));
 
-      await expect(deleteAccount(fakeUser.id, "password1234")).rejects.toThrow("db down");
+      await expect(deleteAccount(fakeUser.id, { password: "password1234" })).rejects.toThrow("db down");
       expect(mockRemoveResumeFiles).not.toHaveBeenCalled();
     });
+  });
+});
+
+// ── 소셜 로그인 연결 관리 (D2) ────────────────────────────────────────────────
+
+describe("AuthService — 소셜 로그인 연결 관리", () => {
+  const mockAccounts = vi.mocked(prisma.oAuthAccount);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: typeof prisma) => unknown) =>
+      fn(prisma)) as never);
+  });
+
+  it("listOAuthAccounts() 는 제공자 쪽 고유 ID 없이 연결 순서대로 돌려준다", async () => {
+    mockAccounts.findMany.mockResolvedValue([] as never);
+
+    await listOAuthAccounts(fakeUser.id);
+
+    expect(mockAccounts.findMany).toHaveBeenCalledWith({
+      where: { userId: fakeUser.id },
+      select: { provider: true, email: true, createdAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+  });
+
+  it("unlinkOAuthAccount() 는 사용자 행을 잠근 뒤 해당 제공자 연결을 지운다", async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ hasPassword: false }] as never);
+    mockAccounts.findMany.mockResolvedValue([
+      { id: "a1", provider: "GOOGLE" },
+      { id: "a2", provider: "GITHUB" },
+    ] as never);
+
+    await unlinkOAuthAccount(fakeUser.id, "GITHUB");
+
+    expect(mockAccounts.delete).toHaveBeenCalledWith({ where: { id: "a2" } });
+    const order = (fn: unknown) => vi.mocked(fn as () => void).mock.invocationCallOrder[0]!;
+    expect(order(prisma.$queryRaw)).toBeLessThan(order(mockAccounts.findMany));
+  });
+
+  it("비밀번호가 없는 계정의 마지막 연결은 400 이고 지우지 않는다", async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ hasPassword: false }] as never);
+    mockAccounts.findMany.mockResolvedValue([{ id: "a1", provider: "KAKAO" }] as never);
+
+    await expect(unlinkOAuthAccount(fakeUser.id, "KAKAO")).rejects.toMatchObject({ statusCode: 400 });
+    expect(mockAccounts.delete).not.toHaveBeenCalled();
+  });
+
+  it("비밀번호가 있으면 마지막 연결도 해제한다", async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ hasPassword: true }] as never);
+    mockAccounts.findMany.mockResolvedValue([{ id: "a1", provider: "KAKAO" }] as never);
+
+    await unlinkOAuthAccount(fakeUser.id, "KAKAO");
+
+    expect(mockAccounts.delete).toHaveBeenCalledWith({ where: { id: "a1" } });
+  });
+
+  it("연결되지 않은 제공자는 404, 사용자가 없으면 404", async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ hasPassword: true }] as never);
+    mockAccounts.findMany.mockResolvedValue([{ id: "a1", provider: "KAKAO" }] as never);
+    await expect(unlinkOAuthAccount(fakeUser.id, "GOOGLE")).rejects.toMatchObject({ statusCode: 404 });
+
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([] as never);
+    await expect(unlinkOAuthAccount(fakeUser.id, "GOOGLE")).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockAccounts.delete).not.toHaveBeenCalled();
   });
 });

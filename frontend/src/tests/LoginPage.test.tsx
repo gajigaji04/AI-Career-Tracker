@@ -5,16 +5,21 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import LoginPage from "../pages/LoginPage";
 import * as authApi from "../api/auth";
+import * as oauthApi from "../api/oauth";
 
 vi.mock("../api/auth");
+vi.mock("../api/oauth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/oauth")>()),
+  getOAuthProviders: vi.fn(() => Promise.reject(new Error("not configured"))),
+}));
 
 const USER = { id: "u1", email: "demo@example.com", name: "김지원" };
 
-function renderLogin(state?: unknown) {
+function renderLogin(state?: unknown, search = "") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
+      <MemoryRouter initialEntries={[{ pathname: "/login", search, state }]}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/app/dashboard" element={<p>대시보드</p>} />
@@ -67,5 +72,43 @@ describe("LoginPage", () => {
 
     expect(await screen.findByText("이메일 또는 비밀번호가 올바르지 않습니다.")).toBeInTheDocument();
     expect(screen.queryByText("대시보드")).not.toBeInTheDocument();
+  });
+});
+
+describe("LoginPage — 소셜 로그인 (D2)", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("켜진 제공자만 서버 시작 주소로 가는 링크로 보여 주고, 가짜 제공자면 개발용임을 알린다", async () => {
+    vi.mocked(oauthApi.getOAuthProviders).mockResolvedValue({
+      success: true,
+      data: { providers: ["github", "kakao"], mock: true },
+    });
+    renderLogin();
+
+    const github = await screen.findByRole("link", { name: "GitHub로 계속하기" });
+    expect(github).toHaveAttribute("href", "http://localhost:3000/auth/oauth/github");
+    expect(screen.getByRole("link", { name: "카카오로 계속하기" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Google로 계속하기" })).not.toBeInTheDocument();
+    expect(screen.getByText(/개발용 가짜 로그인입니다/)).toBeInTheDocument();
+  });
+
+  it("제공자 조회가 실패하거나 비어 있으면 소셜 버튼을 그리지 않는다", async () => {
+    renderLogin();
+
+    expect(await screen.findByRole("button", { name: "로그인" })).toBeInTheDocument();
+    await Promise.resolve();
+    expect(screen.queryByText("또는")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["email_unverified", "소셜 계정의 이메일이 확인되지 않아 로그인할 수 없습니다. 이메일 인증 후 다시 시도해주세요."],
+    ["cancelled", "소셜 로그인을 취소했습니다."],
+    ["unknown_code", "소셜 로그인에 실패했습니다. 다시 시도해주세요."],
+  ])("?oauthError=%s 이면 안내를 보여 준다", (code, message) => {
+    renderLogin(undefined, `?oauthError=${code}`);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
   });
 });

@@ -30,6 +30,8 @@ const LegalPage = lazy(() => import("../pages/LegalPage"));
 const PublicJobsPage = lazy(() => import("../pages/PublicJobsPage"));
 const PublicJobDetailPage = lazy(() => import("../pages/PublicJobDetailPage"));
 const AdminPage = lazy(() => import("../pages/AdminPage"));
+const OAuthCallbackPage = lazy(() => import("../pages/OAuthCallbackPage"));
+const OAuthSignupPage = lazy(() => import("../pages/OAuthSignupPage"));
 
 const PageFallback = () => (
   <div
@@ -60,6 +62,9 @@ export const router = createBrowserRouter([
     children: [
       { path: "/login", element: withSuspense(<LoginPage />) },
       { path: "/register", element: withSuspense(<RegisterPage />) },
+      // 소셜 로그인: 로그인 쿠키가 생겼으면 GuestOnly 가 앱으로 보내고, 아니면 안내·가입 화면을 보여 준다
+      { path: "/oauth/callback", element: withSuspense(<OAuthCallbackPage />) },
+      { path: "/oauth/signup", element: withSuspense(<OAuthSignupPage />) },
     ],
   },
   // 약관·개인정보처리방침 자리 표시 (로그인 없이 연다)

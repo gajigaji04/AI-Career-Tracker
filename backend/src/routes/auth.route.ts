@@ -272,9 +272,10 @@ router.patch("/me", authenticate, validate(updateProfileSchema), authController.
  * @swagger
  * /auth/me/password:
  *   patch:
- *     summary: 비밀번호 변경
+ *     summary: 비밀번호 변경·설정
  *     description: |
- *       현재 비밀번호를 확인한 뒤 새 비밀번호로 바꿉니다. 다른 기기의 리프레시 토큰은 모두 무효화되고,
+ *       현재 비밀번호를 확인한 뒤 새 비밀번호로 바꿉니다. 비밀번호가 없는 소셜 가입 계정은
+ *       현재 비밀번호 없이 새 비밀번호를 설정합니다 (me 의 hasPassword 가 false). 다른 기기의 리프레시 토큰은 모두 무효화되고,
  *       요청한 기기에는 새 토큰 쿠키를 다시 발급해 로그인이 유지됩니다. 요청 제한(15분 10회)이 적용됩니다.
  *     tags: [Auth]
  *     security:
@@ -287,11 +288,11 @@ router.patch("/me", authenticate, validate(updateProfileSchema), authController.
  *             type: object
  *             additionalProperties: false
  *             required:
- *               - currentPassword
  *               - newPassword
  *             properties:
  *               currentPassword:
  *                 type: string
+ *                 description: 비밀번호가 있는 계정은 필수
  *               newPassword:
  *                 type: string
  *                 minLength: 8
@@ -322,7 +323,7 @@ router.patch(
  *   delete:
  *     summary: 회원 탈퇴
  *     description: |
- *       비밀번호를 확인한 뒤 계정과 연결된 데이터(학습·프로젝트·지원 내역·단계 기록·면접·이력서·이력서 분석·
+ *       본인 확인(비밀번호, 비밀번호가 없는 소셜 가입 계정은 가입 이메일) 뒤 계정과 연결된 데이터(학습·프로젝트·지원 내역·단계 기록·면접·이력서·이력서 분석·
  *       채용 공고·적합도 분석·AI 생성 결과)를 한 트랜잭션에서 모두 삭제하고 토큰 쿠키를 지웁니다.
  *       이력서 S3 파일은 DB 삭제 뒤에 지우며, 실패해도 탈퇴는 완료되고 서버 로그에만 남습니다.
  *       요청 제한(15분 10회)이 적용됩니다.
@@ -336,11 +337,13 @@ router.patch(
  *           schema:
  *             type: object
  *             additionalProperties: false
- *             required:
- *               - password
  *             properties:
  *               password:
  *                 type: string
+ *                 description: 비밀번호가 있는 계정
+ *               email:
+ *                 type: string
+ *                 description: 비밀번호가 없는 소셜 가입 계정 (가입 이메일 재입력)
  *     responses:
  *       200:
  *         description: 탈퇴 완료 (토큰 쿠키 삭제)
@@ -354,6 +357,50 @@ router.patch(
  *         description: 요청 제한 초과
  */
 router.delete("/me", authenticate, authLimiter, validate(deleteAccountSchema), authController.deleteMe);
+
+/**
+ * @swagger
+ * /auth/me/oauth-accounts:
+ *   get:
+ *     summary: 연결된 소셜 로그인 목록
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: 연결 목록 (제공자 쪽 고유 ID 는 돌려주지 않음)
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data: [{ provider: "GITHUB", email: "user@example.com", createdAt: "2026-12-19T03:00:00.000Z" }]
+ *       401:
+ *         description: 로그인 필요
+ */
+router.get("/me/oauth-accounts", authenticate, authController.listOAuthAccounts);
+
+/**
+ * @swagger
+ * /auth/me/oauth-accounts/{provider}:
+ *   delete:
+ *     summary: 소셜 로그인 연결 해제
+ *     description: 비밀번호가 없는 계정의 마지막 연결은 해제할 수 없습니다 (400, 비밀번호를 먼저 설정).
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - { in: path, name: provider, required: true, schema: { type: string, enum: [google, github, kakao] } }
+ *     responses:
+ *       200:
+ *         description: 해제 완료
+ *       400:
+ *         description: 마지막 로그인 수단이라 해제할 수 없음
+ *       401:
+ *         description: 로그인 필요
+ *       404:
+ *         description: 연결되지 않은 제공자
+ */
+router.delete("/me/oauth-accounts/:provider", authenticate, authController.unlinkOAuthAccount);
 
 /**
  * @swagger

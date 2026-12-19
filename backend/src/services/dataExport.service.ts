@@ -23,6 +23,8 @@ const exportSelect = {
   createdAt: true,
   updatedAt: true,
   consents: { select: { type: true, version: true, agreedAt: true }, orderBy: { agreedAt: "asc" } },
+  // 소셜 로그인 연결 (제공자 쪽 고유 ID 는 내부 대조용이라 뺀다)
+  oauthAccounts: { select: { provider: true, email: true, createdAt: true }, orderBy: { createdAt: "asc" } },
   studies: { orderBy: { studyDate: "asc" } },
   projects: { orderBy: { createdAt: "asc" } },
   applications: {
@@ -56,6 +58,7 @@ export const exportUserData = async (userId: string, now: Date = new Date()) => 
 
   const {
     consents,
+    oauthAccounts,
     studies,
     projects,
     applications,
@@ -75,6 +78,7 @@ export const exportUserData = async (userId: string, now: Date = new Date()) => 
     exportedAt: now.toISOString(),
     profile,
     consents,
+    oauthAccounts,
     studies,
     projects,
     applications,

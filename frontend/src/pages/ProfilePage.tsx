@@ -19,6 +19,7 @@ import Button from "../components/common/Button";
 import ChangePasswordCard from "../components/profile/ChangePasswordCard";
 import DeleteAccountCard from "../components/profile/DeleteAccountCard";
 import DataExportCard from "../components/profile/DataExportCard";
+import OAuthAccountsCard from "../components/profile/OAuthAccountsCard";
 import styles from "./ProfilePage.module.css";
 
 // 길이 제한은 서버 updateProfileSchema 와 같다
@@ -237,8 +238,10 @@ export default function ProfilePage() {
 
             {/* 프로필 폼과 따로 저장되므로 폼 밖에 둔다 */}
             <DataExportCard />
-            <ChangePasswordCard />
-            <DeleteAccountCard email={me.email} />
+            <OAuthAccountsCard hasPassword={me.hasPassword} />
+            {/* 비밀번호를 처음 설정하면 폼 규칙이 바뀌므로 key 로 새로 만든다 */}
+            <ChangePasswordCard key={String(me.hasPassword)} hasPassword={me.hasPassword} />
+            <DeleteAccountCard email={me.email} hasPassword={me.hasPassword} />
           </div>
         )}
       </PageState>

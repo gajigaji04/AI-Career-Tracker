@@ -55,10 +55,11 @@ export const resetPasswordSchema = z.object({
   password: z.string().min(8),
 });
 
-// PATCH /auth/me/password — 새 비밀번호 규칙은 가입과 같다 (8자 이상)
+// PATCH /auth/me/password — 새 비밀번호 규칙은 가입과 같다 (8자 이상).
+// 현재 비밀번호는 비밀번호가 있는 계정만 필요하다 (소셜 가입 계정은 처음 설정할 때 생략, 서비스에서 확인)
 export const changePasswordSchema = z
   .object({
-    currentPassword: z.string().min(1, "현재 비밀번호를 입력해주세요."),
+    currentPassword: z.string().min(1, "현재 비밀번호를 입력해주세요.").optional(),
     newPassword: z.string().min(8, "새 비밀번호는 8자 이상이어야 합니다."),
   })
   .strict()
@@ -67,10 +68,29 @@ export const changePasswordSchema = z
     path: ["newPassword"],
   });
 
-// DELETE /auth/me — 비밀번호 재확인
+// DELETE /auth/me — 본인 재확인: 비밀번호, 비밀번호가 없는 소셜 가입 계정은 가입 이메일 (서비스에서 계정에 맞는 값을 확인)
 export const deleteAccountSchema = z
   .object({
-    password: z.string().min(1, "비밀번호를 입력해주세요."),
+    password: z.string().min(1, "비밀번호를 입력해주세요.").optional(),
+    email: z.string().trim().min(1, "가입한 이메일을 입력해주세요.").optional(),
+  })
+  .strict()
+  .refine((body) => body.password !== undefined || body.email !== undefined, {
+    message: "비밀번호 또는 가입한 이메일을 입력해주세요.",
+    path: ["password"],
+  });
+
+// POST /auth/oauth/complete — 소셜 가입 완료 (이메일은 제공자가 확인한 값을 서버가 보관하므로 받지 않는다)
+export const oauthCompleteSchema = z
+  .object({
+    name: z.string().trim().min(1, "이름을 입력해주세요.").max(50, "이름은 50자 이하로 입력해주세요."),
+    nickname: z
+      .string()
+      .trim()
+      .min(1, "닉네임을 입력해주세요.")
+      .max(30, "닉네임은 30자 이하로 입력해주세요."),
+    agreeTerms: requiredAgreement("이용약관에 동의해주세요."),
+    agreePrivacy: requiredAgreement("개인정보처리방침에 동의해주세요."),
   })
   .strict();
 

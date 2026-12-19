@@ -5,6 +5,7 @@ import helmet from "helmet";
 import pinoHttp from "pino-http";
 
 import authRouter from "./routes/auth.route";
+import oauthRouter from "./routes/oauth.route";
 import studyRouter from "./routes/study.route";
 import projectRouter from "./routes/project.route";
 import applicationRouter from "./routes/application.route";
@@ -65,6 +66,8 @@ app.use(
   }),
 );
 
+// 소셜 로그인은 /auth 보다 먼저 마운트 (경로가 /auth/oauth/... 라 authRouter 를 거치지 않게)
+app.use("/auth/oauth", oauthRouter);
 app.use("/auth", authRouter);
 app.use("/studies", studyRouter);
 app.use("/projects", projectRouter);

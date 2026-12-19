@@ -6,16 +6,23 @@ import Card from "../common/Card";
 import Button from "../common/Button";
 import ConfirmDialog from "../common/ConfirmDialog";
 import PasswordInput from "../common/PasswordInput";
+import Input from "../common/Input";
 import styles from "./AccountCards.module.css";
 
 type DeleteAccountCardProps = {
   email: string;
+  /** false 면 소셜 가입 계정: 비밀번호 대신 가입 이메일을 다시 입력받는다 */
+  hasPassword: boolean;
 };
 
-/** 회원 탈퇴. 확인 창에서 비밀번호를 다시 받아 보낸다. 성공하면 로그인 화면으로 이동 (useDeleteAccount) */
-export default function DeleteAccountCard({ email }: DeleteAccountCardProps) {
+/**
+ * 회원 탈퇴. 확인 창에서 비밀번호(소셜 가입 계정은 가입 이메일)를 다시 받아 보낸다.
+ * 성공하면 로그인 화면으로 이동 (useDeleteAccount)
+ */
+export default function DeleteAccountCard({ email, hasPassword }: DeleteAccountCardProps) {
   const deleteAccount = useDeleteAccount();
   const [isOpen, setIsOpen] = useState(false);
+  // 비밀번호 또는 가입 이메일
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
@@ -28,11 +35,11 @@ export default function DeleteAccountCard({ email }: DeleteAccountCardProps) {
 
   const confirm = () => {
     if (!password) {
-      setError("비밀번호를 입력해주세요.");
+      setError(hasPassword ? "비밀번호를 입력해주세요." : "가입한 이메일을 입력해주세요.");
       return;
     }
     setError("");
-    deleteAccount.mutate(password, {
+    deleteAccount.mutate(hasPassword ? { password } : { email: password }, {
       // 비밀번호 불일치 등은 창 안에 보여 주고 다시 입력받는다
       onError: (err) => setError(getErrorMessage(err, "회원 탈퇴에 실패했습니다. 다시 시도해주세요.")),
     });
@@ -52,22 +59,36 @@ export default function DeleteAccountCard({ email }: DeleteAccountCardProps) {
       <ConfirmDialog
         isOpen={isOpen}
         title="회원 탈퇴"
-        message={`${email} 계정과 모든 데이터가 삭제됩니다. 계속하려면 비밀번호를 입력해주세요.`}
+        message={`${email} 계정과 모든 데이터가 삭제됩니다. 계속하려면 ${hasPassword ? "비밀번호를" : "가입한 이메일을"} 입력해주세요.`}
         confirmLabel="탈퇴"
         loading={deleteAccount.isPending}
         onClose={close}
         onConfirm={confirm}
       >
-        <PasswordInput
-          label="비밀번호 확인"
-          autoComplete="current-password"
-          value={password}
-          error={error || undefined}
-          onChange={(e) => setPassword(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !deleteAccount.isPending) confirm();
-          }}
-        />
+        {hasPassword ? (
+          <PasswordInput
+            label="비밀번호 확인"
+            autoComplete="current-password"
+            value={password}
+            error={error || undefined}
+            onChange={(e) => setPassword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !deleteAccount.isPending) confirm();
+            }}
+          />
+        ) : (
+          <Input
+            label="가입한 이메일 확인"
+            type="email"
+            autoComplete="off"
+            value={password}
+            error={error || undefined}
+            onChange={(e) => setPassword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !deleteAccount.isPending) confirm();
+            }}
+          />
+        )}
       </ConfirmDialog>
     </Card>
   );

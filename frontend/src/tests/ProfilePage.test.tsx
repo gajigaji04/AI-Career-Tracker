@@ -8,8 +8,15 @@ import ProfilePage from "../pages/ProfilePage";
 import { ToastProvider } from "../components/common/Toast";
 import * as authApi from "../api/auth";
 import type { Me } from "../api/auth";
+import * as oauthApi from "../api/oauth";
 
 vi.mock("../api/auth");
+// 소셜 로그인 연결 목록은 기본으로 비어 있다 (resetAllMocks 뒤에도 이 구현으로 돌아온다)
+vi.mock("../api/oauth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/oauth")>()),
+  getOAuthAccounts: vi.fn(() => Promise.resolve({ success: true as const, data: [] })),
+  unlinkOAuthAccount: vi.fn(() => Promise.resolve({ success: true })),
+}));
 
 const ME: Me = {
   id: "u1",
@@ -22,6 +29,7 @@ const ME: Me = {
   interestedStack: ["Node.js", "Docker"],
   reminderEnabled: false,
   role: "USER" as const,
+  hasPassword: true,
   createdAt: "2026-11-01T03:00:00.000Z",
 };
 
@@ -256,7 +264,7 @@ describe("ProfilePage — 비밀번호 변경", () => {
 
     await fill(user, "oldpassword", "newpassword1", "newpassword1");
 
-    expect(await screen.findByText("비밀번호를 변경했습니다. 다른 기기에서는 다시 로그인해야 합니다.")).toBeInTheDocument();
+    expect(await screen.findByText("비밀번호를 저장했습니다. 다른 기기에서는 다시 로그인해야 합니다.")).toBeInTheDocument();
     expect(vi.mocked(authApi.changePassword).mock.calls[0]?.[0]).toEqual({
       currentPassword: "oldpassword",
       newPassword: "newpassword1",
@@ -351,7 +359,124 @@ describe("ProfilePage — 회원 탈퇴", () => {
 
     expect(await screen.findByText("로그인 화면")).toBeInTheDocument();
     expect(authApi.deleteAccount).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(authApi.deleteAccount).mock.calls[0]?.[0]).toBe("password1234");
+    expect(vi.mocked(authApi.deleteAccount).mock.calls[0]?.[0]).toEqual({ password: "password1234" });
     expect(queryClient.getQueryData(["me"])).toBeUndefined();
+  });
+});
+
+describe("ProfilePage — 소셜 로그인 (D2)", () => {
+  const SOCIAL_ME: Me = { ...ME, hasPassword: false };
+  const GITHUB = { provider: "GITHUB" as const, email: "demo@example.com", createdAt: "2026-12-19T03:00:00.000Z" };
+  const KAKAO = { provider: "KAKAO" as const, email: null, createdAt: "2026-12-19T04:00:00.000Z" };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  function renderWithLogin() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/app/profile"]}>
+            <Routes>
+              <Route path="/app/profile" element={<ProfilePage />} />
+              <Route path="/login" element={<p>로그인 화면</p>} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it("연결 목록을 세 제공자 기준으로 보여 준다", async () => {
+    vi.mocked(authApi.getMe).mockResolvedValue(ok(ME));
+    vi.mocked(oauthApi.getOAuthAccounts).mockResolvedValue({ success: true, data: [GITHUB] });
+    renderPage();
+
+    expect(await screen.findByText("연결됨")).toBeInTheDocument();
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+    expect(screen.getAllByText("미연결")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "GitHub 연결 해제" })).toBeEnabled();
+  });
+
+  it("비밀번호가 있으면 확인 창을 거쳐 연결을 해제한다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValue(ok(ME));
+    vi.mocked(oauthApi.getOAuthAccounts).mockResolvedValue({ success: true, data: [GITHUB] });
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "GitHub 연결 해제" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("GitHub 로그인 연결을 해제할까요?");
+    await user.click(screen.getByRole("button", { name: "해제" }));
+
+    await waitFor(() => expect(vi.mocked(oauthApi.unlinkOAuthAccount).mock.calls[0]?.[0]).toBe("github"));
+    expect(await screen.findByText("소셜 로그인 연결을 해제했습니다.")).toBeInTheDocument();
+  });
+
+  it("비밀번호가 없는 계정의 마지막 연결은 해제 버튼을 막고 안내한다", async () => {
+    vi.mocked(authApi.getMe).mockResolvedValue(ok(SOCIAL_ME));
+    vi.mocked(oauthApi.getOAuthAccounts).mockResolvedValue({ success: true, data: [GITHUB] });
+    renderPage();
+
+    expect(await screen.findByRole("button", { name: "GitHub 연결 해제" })).toBeDisabled();
+    expect(screen.getByText(/마지막 소셜 로그인 연결을 해제할 수 없습니다/)).toBeInTheDocument();
+  });
+
+  it("비밀번호가 없어도 연결이 두 개면 해제할 수 있다", async () => {
+    vi.mocked(authApi.getMe).mockResolvedValue(ok(SOCIAL_ME));
+    vi.mocked(oauthApi.getOAuthAccounts).mockResolvedValue({ success: true, data: [GITHUB, KAKAO] });
+    renderPage();
+
+    expect(await screen.findByRole("button", { name: "카카오 연결 해제" })).toBeEnabled();
+    expect(screen.getByText(/이메일 없음/)).toBeInTheDocument();
+  });
+
+  it("연결 목록 조회가 실패하면 카드 안에서 다시 시도할 수 있다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValue(ok(ME));
+    vi.mocked(oauthApi.getOAuthAccounts)
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce({ success: true, data: [GITHUB] });
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "다시 시도" }));
+
+    expect(await screen.findByText("연결됨")).toBeInTheDocument();
+  });
+
+  it("비밀번호가 없는 계정은 현재 비밀번호 없이 비밀번호를 설정한다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValue(ok(SOCIAL_ME));
+    vi.mocked(authApi.changePassword).mockResolvedValue({ success: true, message: "비밀번호를 저장했습니다." });
+    renderPage();
+
+    expect(await screen.findByRole("heading", { name: "비밀번호 설정" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("현재 비밀번호")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("새 비밀번호"), "newpassword1");
+    await user.type(screen.getByLabelText("새 비밀번호 확인"), "newpassword1");
+    await user.click(screen.getByRole("button", { name: "비밀번호 설정" }));
+
+    await waitFor(() =>
+      expect(vi.mocked(authApi.changePassword).mock.calls[0]?.[0]).toEqual({ newPassword: "newpassword1" }),
+    );
+  });
+
+  it("비밀번호가 없는 계정은 가입 이메일로 탈퇴를 확인한다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValue(ok(SOCIAL_ME));
+    vi.mocked(authApi.deleteAccount).mockResolvedValue({ success: true, message: "회원 탈퇴가 완료되었습니다." });
+    renderWithLogin();
+
+    await user.click(await screen.findByRole("button", { name: "회원 탈퇴" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("계속하려면 가입한 이메일을 입력해주세요.");
+    await user.click(screen.getByRole("button", { name: "탈퇴" }));
+    expect(await screen.findByText("가입한 이메일을 입력해주세요.")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("가입한 이메일 확인"), "demo@example.com");
+    await user.click(screen.getByRole("button", { name: "탈퇴" }));
+
+    expect(await screen.findByText("로그인 화면")).toBeInTheDocument();
+    expect(vi.mocked(authApi.deleteAccount).mock.calls[0]?.[0]).toEqual({ email: "demo@example.com" });
   });
 });

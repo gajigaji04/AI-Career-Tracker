@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 import request from "supertest";
 
 // ─── Prisma는 실제 DB 대신 mock으로 대체 (유닛 테스트와 동일한 경계) ───────────
@@ -9,6 +9,7 @@ vi.mock("../prisma/prisma", () => ({
   prisma: {
     user: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
       count: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
@@ -96,6 +97,12 @@ vi.mock("../prisma/prisma", () => ({
       findMany: vi.fn(),
       createMany: vi.fn(),
     },
+    oAuthAccount: {
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      delete: vi.fn(),
+    },
     $queryRaw: vi.fn(),
     // 트랜잭션 클라이언트로 같은 mock 객체를 넘긴다
     $transaction: vi.fn(),
@@ -108,6 +115,7 @@ vi.mock("../prisma/prisma", () => ({
 vi.mock("../middlewares/rateLimit.middleware", () => ({
   authLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   aiLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+  oauthLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 
 process.env.JWT_SECRET = "test-jwt-secret";
@@ -1519,6 +1527,273 @@ describe("GET /admin/stats — 관리자 전용 (D3)", () => {
     expect(bad.status).toBe(400);
     expect(extra.status).toBe(400);
     expect(mockUser.count).not.toHaveBeenCalled();
+  });
+});
+
+describe("소셜 로그인 (D2) — 가짜 제공자로 전체 흐름", () => {
+  const mockAccount = vi.mocked(prisma.oAuthAccount);
+  const FRONTEND = "http://localhost:5173";
+
+  const cookiesOf = (res: request.Response) => (res.headers["set-cookie"] as unknown as string[] | undefined) ?? [];
+  const cookieValue = (res: request.Response, name: string) =>
+    cookiesOf(res)
+      .find((c) => c.startsWith(`${name}=`))
+      ?.split(";")[0];
+
+  /** 시작 → 가짜 인증 화면 제출 → 콜백 주소(경로+쿼리)와 state 쿠키 */
+  const runUntilCallback = async (fields: Record<string, string>) => {
+    const startRes = await request(app).get("/auth/oauth/github");
+    expect(startRes.status).toBe(302);
+    const authorize = new URL(startRes.headers.location!);
+    const stateCookie = cookieValue(startRes, "oauthState")!;
+
+    const approve = await request(app)
+      .get("/auth/oauth/mock/approve")
+      .query({ provider: "github", state: authorize.searchParams.get("state")!, ...fields });
+    expect(approve.status).toBe(302);
+    const callback = new URL(approve.headers.location!);
+    return { path: callback.pathname + callback.search, stateCookie };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.OAUTH_MOCK = "true";
+    process.env.FRONTEND_URL = FRONTEND;
+  });
+
+  afterEach(() => {
+    delete process.env.OAUTH_MOCK;
+  });
+
+  it("GET /auth/oauth/providers 는 가짜 제공자가 켜져 있으면 세 제공자를 돌려준다", async () => {
+    const res = await request(app).get("/auth/oauth/providers");
+
+    expect(res.body).toEqual({ success: true, data: { providers: ["google", "github", "kakao"], mock: true } });
+  });
+
+  it("시작은 HttpOnly state 쿠키(Path=/)를 심고 가짜 인증 화면으로 보낸다", async () => {
+    const res = await request(app).get("/auth/oauth/github");
+
+    expect(res.headers.location).toMatch(/\/auth\/oauth\/mock\/authorize\?provider=github&state=[\w-]{20,}$/);
+    const cookie = cookiesOf(res).find((c) => c.startsWith("oauthState="))!;
+    expect(cookie).toMatch(/HttpOnly/);
+    expect(cookie).toMatch(/Path=\//);
+    expect(cookie).toMatch(/SameSite=Lax/);
+  });
+
+  it("가짜 인증 화면은 쿼리 값을 HTML 이스케이프한다", async () => {
+    const res = await request(app)
+      .get("/auth/oauth/mock/authorize")
+      .query({ provider: "kakao", state: '"><script>alert(1)</script>' });
+
+    expect(res.status).toBe(200);
+    expect(res.text).not.toContain("<script>");
+    expect(res.text).toContain("&quot;&gt;&lt;script&gt;");
+  });
+
+  it("연결된 계정이면 로그인 쿠키를 발급하고 state 쿠키를 지운 뒤 프론트 /oauth/callback 으로 보낸다", async () => {
+    mockAccount.findUnique.mockResolvedValue({ user: { id: fakeUser.id, tokenVersion: 0 } } as never);
+    const { path, stateCookie } = await runUntilCallback({ providerAccountId: "gh-1", email: "a@example.com", emailVerified: "true" });
+
+    const res = await request(app).get(path).set("Cookie", [stateCookie]);
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(`${FRONTEND}/oauth/callback`);
+    expect(cookieValue(res, "accessToken")).toMatch(/^accessToken=ey/);
+    expect(cookieValue(res, "refreshToken")).toMatch(/^refreshToken=ey/);
+    expect(cookieValue(res, "oauthState")).toBe("oauthState=");
+  });
+
+  it("state 쿠키 없이 돌아오면 invalid_state 로 로그인 화면에 보내고 DB 를 조회하지 않는다", async () => {
+    const { path } = await runUntilCallback({ providerAccountId: "gh-1", email: "a@example.com", emailVerified: "true" });
+
+    const res = await request(app).get(path);
+
+    expect(res.headers.location).toBe(`${FRONTEND}/login?oauthError=invalid_state`);
+    expect(mockAccount.findUnique).not.toHaveBeenCalled();
+    expect(cookiesOf(res).some((c) => c.startsWith("accessToken="))).toBe(false);
+  });
+
+  it("확인되지 않은 이메일은 email_unverified, 취소는 cancelled, 없는 제공자는 unavailable", async () => {
+    mockAccount.findUnique.mockResolvedValue(null);
+    const unverified = await runUntilCallback({ providerAccountId: "gh-2", email: "a@example.com" });
+    const res1 = await request(app).get(unverified.path).set("Cookie", [unverified.stateCookie]);
+    expect(res1.headers.location).toBe(`${FRONTEND}/login?oauthError=email_unverified`);
+    expect(mockUser.findFirst).not.toHaveBeenCalled();
+
+    const denied = await runUntilCallback({ deny: "1" });
+    const res2 = await request(app).get(denied.path).set("Cookie", [denied.stateCookie]);
+    expect(res2.headers.location).toBe(`${FRONTEND}/login?oauthError=cancelled`);
+
+    const res3 = await request(app).get("/auth/oauth/naver/callback?code=x&state=y");
+    expect(res3.headers.location).toBe(`${FRONTEND}/login?oauthError=unavailable`);
+  });
+
+  it("새 사용자는 가입 대기 쿠키 → 가입 정보 조회 → 약관 동의와 함께 가입 완료 (비밀번호 없는 계정)", async () => {
+    mockAccount.findUnique.mockResolvedValue(null);
+    mockUser.findFirst.mockResolvedValue(null);
+    const { path, stateCookie } = await runUntilCallback({
+      providerAccountId: "gh-3",
+      email: "new@example.com",
+      emailVerified: "true",
+      name: "새사용자",
+    });
+
+    const callbackRes = await request(app).get(path).set("Cookie", [stateCookie]);
+    expect(callbackRes.headers.location).toBe(`${FRONTEND}/oauth/signup`);
+    const signupCookie = cookieValue(callbackRes, "oauthSignup")!;
+    expect(cookiesOf(callbackRes).some((c) => c.startsWith("accessToken="))).toBe(false);
+
+    const pending = await request(app).get("/auth/oauth/pending").set("Cookie", [signupCookie]);
+    expect(pending.body.data).toEqual({ provider: "GITHUB", email: "new@example.com", name: "새사용자" });
+
+    const noConsent = await request(app)
+      .post("/auth/oauth/complete")
+      .set("Cookie", [signupCookie])
+      .send({ name: "새사용자", nickname: "새닉" });
+    expect(noConsent.status).toBe(400);
+
+    mockUser.create.mockResolvedValue({ id: "new-id", email: "new@example.com", name: "새사용자", tokenVersion: 0 } as never);
+    const done = await request(app)
+      .post("/auth/oauth/complete")
+      .set("Cookie", [signupCookie])
+      .send({ name: "새사용자", nickname: "새닉", agreeTerms: true, agreePrivacy: true });
+
+    expect(done.status).toBe(201);
+    expect(done.body.data.user).toEqual({ id: "new-id", email: "new@example.com", name: "새사용자" });
+    expect(mockUser.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          email: "new@example.com",
+          password: null,
+          oauthAccounts: { create: { provider: "GITHUB", providerAccountId: "gh-3", email: "new@example.com" } },
+        }),
+      }),
+    );
+    expect(cookieValue(done, "accessToken")).toMatch(/^accessToken=ey/);
+    expect(cookieValue(done, "oauthSignup")).toBe("oauthSignup=");
+  });
+
+  it("가입 대기 쿠키가 없으면 정보 조회 404, 가입 완료 400", async () => {
+    const pending = await request(app).get("/auth/oauth/pending");
+    expect(pending.status).toBe(404);
+
+    const done = await request(app)
+      .post("/auth/oauth/complete")
+      .send({ name: "a", nickname: "b", agreeTerms: true, agreePrivacy: true });
+    expect(done.status).toBe(400);
+    expect(mockUser.create).not.toHaveBeenCalled();
+  });
+
+  it("state 쿠키 값을 액세스 토큰 자리에 넣어도 인증되지 않는다 (다른 키로 서명)", async () => {
+    const startRes = await request(app).get("/auth/oauth/github");
+    const stateToken = cookieValue(startRes, "oauthState")!.slice("oauthState=".length);
+
+    const res = await request(app).get("/auth/me").set("Cookie", [`accessToken=${stateToken}`]);
+
+    expect(res.status).toBe(401);
+    expect(mockUser.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("가짜 제공자가 꺼져 있으면(자격 증명도 없음) 시작·가짜 화면 모두 404", async () => {
+    process.env.OAUTH_MOCK = "false";
+
+    expect((await request(app).get("/auth/oauth/github")).status).toBe(404);
+    expect((await request(app).get("/auth/oauth/mock/authorize?provider=github&state=s")).status).toBe(404);
+    expect((await request(app).get("/auth/oauth/mock/approve?provider=github&state=s")).status).toBe(404);
+    expect((await request(app).get("/auth/oauth/providers")).body.data).toEqual({ providers: [], mock: false });
+  });
+});
+
+describe("소셜 가입 계정(비밀번호 없음)과 연결 관리 (D2)", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+  const socialUser = { ...fakeUser, email: "social@example.com", password: null, role: "USER" };
+  const mockAccount = vi.mocked(prisma.oAuthAccount);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: typeof prisma) => unknown) =>
+      fn(prisma)) as never);
+  });
+
+  it("비밀번호 로그인은 계정 없음과 같은 401", async () => {
+    mockUser.findUnique.mockResolvedValue(socialUser as never);
+
+    const res = await request(app).post("/auth/login").send({ email: socialUser.email, password: "anything1" });
+
+    expect(res.status).toBe(401);
+    expect(res.body.message).toBe("이메일 또는 비밀번호가 올바르지 않습니다.");
+  });
+
+  it("GET /auth/me 는 hasPassword=false 를 돌려주고 비밀번호 필드는 없다", async () => {
+    mockUser.findUnique.mockResolvedValue(socialUser as never);
+    vi.mocked(prisma.userConsent.findMany).mockResolvedValue([] as never);
+
+    const res = await request(app).get("/auth/me").set("Cookie", auth());
+
+    expect(res.body.data.hasPassword).toBe(false);
+    expect(res.body.data).not.toHaveProperty("password");
+  });
+
+  it("현재 비밀번호 없이 비밀번호를 설정한다", async () => {
+    mockUser.findUnique.mockResolvedValue(socialUser as never);
+    mockUser.update.mockResolvedValue({ id: fakeUser.id, tokenVersion: 1 } as never);
+
+    const res = await request(app).patch("/auth/me/password").set("Cookie", auth()).send({ newPassword: "newpassword1" });
+
+    expect(res.status).toBe(200);
+    expect(mockUser.update).toHaveBeenCalled();
+  });
+
+  it("탈퇴는 가입 이메일로 확인하고, 본인 확인 값이 하나도 없으면 400", async () => {
+    mockUser.findUnique.mockResolvedValue(socialUser as never);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: fakeUser.id }] as never);
+    vi.mocked(prisma.resume.findMany).mockResolvedValue([] as never);
+
+    const empty = await request(app).delete("/auth/me").set("Cookie", auth()).send({});
+    expect(empty.status).toBe(400);
+
+    const wrong = await request(app).delete("/auth/me").set("Cookie", auth()).send({ email: "other@example.com" });
+    expect(wrong.status).toBe(400);
+    expect(mockUser.delete).not.toHaveBeenCalled();
+
+    const ok = await request(app).delete("/auth/me").set("Cookie", auth()).send({ email: "social@example.com" });
+    expect(ok.status).toBe(200);
+    expect(mockUser.delete).toHaveBeenCalledWith({ where: { id: fakeUser.id } });
+  });
+
+  it("GET /auth/me/oauth-accounts 는 로그인이 필요하고 연결 목록을 돌려준다", async () => {
+    expect((await request(app).get("/auth/me/oauth-accounts")).status).toBe(401);
+
+    mockUser.findUnique.mockResolvedValue(socialUser as never);
+    mockAccount.findMany.mockResolvedValue([{ provider: "GITHUB", email: "social@example.com", createdAt: new Date() }] as never);
+    const res = await request(app).get("/auth/me/oauth-accounts").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data[0]).toMatchObject({ provider: "GITHUB" });
+    expect(res.body.data[0]).not.toHaveProperty("providerAccountId");
+  });
+
+  it("DELETE /auth/me/oauth-accounts/:provider — 없는 제공자 404, 마지막 로그인 수단 400, 다른 수단이 있으면 해제", async () => {
+    mockUser.findUnique.mockResolvedValue(socialUser as never);
+
+    expect((await request(app).delete("/auth/me/oauth-accounts/naver").set("Cookie", auth())).status).toBe(404);
+
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ hasPassword: false }] as never);
+    mockAccount.findMany.mockResolvedValue([{ id: "a1", provider: "GITHUB" }] as never);
+    const last = await request(app).delete("/auth/me/oauth-accounts/github").set("Cookie", auth());
+    expect(last.status).toBe(400);
+    expect(mockAccount.delete).not.toHaveBeenCalled();
+
+    mockAccount.findMany.mockResolvedValue([
+      { id: "a1", provider: "GITHUB" },
+      { id: "a2", provider: "KAKAO" },
+    ] as never);
+    const ok = await request(app).delete("/auth/me/oauth-accounts/github").set("Cookie", auth());
+    expect(ok.status).toBe(200);
+    expect(mockAccount.delete).toHaveBeenCalledWith({ where: { id: "a1" } });
   });
 });
 

@@ -11,6 +11,7 @@ import * as projectApi from "../api/project";
 import * as resumeApi from "../api/resume";
 import * as studyApi from "../api/study";
 import * as jobPostingApi from "../api/jobPosting";
+import * as oauthApi from "../api/oauth";
 
 // 각 API 함수가 올바른 메서드·경로·본문으로 요청하고, 응답 본문(response.data)을 그대로 돌려주는지 확인한다
 let requests: InternalAxiosRequestConfig[] = [];
@@ -70,7 +71,25 @@ const CASES: Case[] = [
     "/auth/me/password",
     { currentPassword: "old", newPassword: "newpassword" },
   ],
-  ["deleteAccount", () => authApi.deleteAccount("pw"), "DELETE", "/auth/me", { password: "pw" }],
+  ["deleteAccount", () => authApi.deleteAccount({ password: "pw" }), "DELETE", "/auth/me", { password: "pw" }],
+  [
+    "deleteAccount (소셜 가입 계정)",
+    () => authApi.deleteAccount({ email: "a@example.com" }),
+    "DELETE",
+    "/auth/me",
+    { email: "a@example.com" },
+  ],
+  ["getOAuthProviders", () => oauthApi.getOAuthProviders(), "GET", "/auth/oauth/providers"],
+  ["getPendingOAuthSignup", () => oauthApi.getPendingOAuthSignup(), "GET", "/auth/oauth/pending"],
+  [
+    "completeOAuthSignup",
+    () => oauthApi.completeOAuthSignup({ name: "이름", nickname: "닉", agreeTerms: true, agreePrivacy: true }),
+    "POST",
+    "/auth/oauth/complete",
+    { name: "이름", nickname: "닉", agreeTerms: true, agreePrivacy: true },
+  ],
+  ["getOAuthAccounts", () => oauthApi.getOAuthAccounts(), "GET", "/auth/me/oauth-accounts"],
+  ["unlinkOAuthAccount", () => oauthApi.unlinkOAuthAccount("kakao"), "DELETE", "/auth/me/oauth-accounts/kakao"],
   ["generateCoverLetter", () => aiApi.generateCoverLetter("app1"), "POST", "/ai/cover-letter", { applicationId: "app1" }],
   [
     "generateInterviewQuestions",

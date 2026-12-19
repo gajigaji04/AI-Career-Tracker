@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { login } from "../api/auth";
+import { oauthErrorMessage } from "../api/oauth";
+import SocialLoginButtons from "../components/auth/SocialLoginButtons";
 import { ME_QUERY_KEY } from "../hooks/useMe";
 import { getRedirectPath } from "../routes/redirect";
 import type { LoginRedirectState } from "../routes/redirect";
@@ -27,6 +29,9 @@ export default function LoginPage() {
   const justRegistered = Boolean(state?.registered);
   const justResetPassword = Boolean(state?.passwordReset);
   const justDeletedAccount = Boolean(state?.accountDeleted);
+  // 소셜 로그인 실패는 서버가 /login?oauthError=<코드> 로 돌려보낸다
+  const [searchParams] = useSearchParams();
+  const oauthError = oauthErrorMessage(searchParams.get("oauthError"));
 
   const handleSubmit = async () => {
     setError("");
@@ -62,6 +67,12 @@ export default function LoginPage() {
           <p className={styles.success} role="status">
             <Icon name="checkCircle" size={16} />
             비밀번호가 재설정됐습니다. 새 비밀번호로 로그인해주세요.
+          </p>
+        )}
+        {oauthError && (
+          <p className={`${styles.error} ${styles.notice}`} role="alert">
+            <Icon name="alertCircle" size={16} />
+            {oauthError}
           </p>
         )}
         {justDeletedAccount && (
@@ -122,6 +133,8 @@ export default function LoginPage() {
             로그인
           </Button>
         </form>
+
+        <SocialLoginButtons />
 
         <p className={styles.footer}>
           아직 계정이 없으신가요?{" "}

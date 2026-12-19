@@ -33,6 +33,8 @@ export type Me = AuthUser & {
   reminderEnabled: boolean;
   /** ADMIN 이면 관리자 메뉴를 보여 준다 (권한 확인은 서버가 한다) */
   role: "USER" | "ADMIN";
+  /** 비밀번호 설정 여부. 소셜 로그인으로만 가입했으면 false (비밀번호 설정·이메일로 탈퇴 확인) */
+  hasPassword: boolean;
   createdAt: string;
   /** GET /auth/me 에만 있다 (PATCH 응답에는 없음 → 없으면 재동의를 묻지 않는다) */
   consent?: ConsentStatus;
@@ -114,7 +116,8 @@ export const updateProfile = async (data: UpdateProfileInput) => {
 };
 
 export type ChangePasswordInput = {
-  currentPassword: string;
+  /** 비밀번호가 없는 소셜 가입 계정은 보내지 않는다 (처음 설정) */
+  currentPassword?: string;
   newPassword: string;
 };
 
@@ -124,8 +127,11 @@ export const changePassword = async (data: ChangePasswordInput) => {
   return response.data;
 };
 
+/** 탈퇴 본인 확인: 비밀번호, 비밀번호가 없는 소셜 가입 계정은 가입 이메일 */
+export type DeleteAccountInput = { password: string } | { email: string };
+
 /** 회원 탈퇴. 성공하면 서버가 토큰 쿠키를 지운다 */
-export const deleteAccount = async (password: string) => {
-  const response = await api.delete<ApiMessage>("/auth/me", { data: { password } });
+export const deleteAccount = async (confirm: DeleteAccountInput) => {
+  const response = await api.delete<ApiMessage>("/auth/me", { data: confirm });
   return response.data;
 };

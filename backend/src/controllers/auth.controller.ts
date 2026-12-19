@@ -4,6 +4,8 @@ import * as authService from "../services/auth.service";
 import { AuthRequest } from "../middlewares/auth.middleware";
 import { agreeToCurrentConsents } from "../services/consent.service";
 import { exportUserData } from "../services/dataExport.service";
+import { PROVIDER_ENUM, isOAuthProviderKey } from "../config/oauth";
+import { AppError } from "../errors/AppError";
 
 const ACCESS_COOKIE_OPTS = {
   httpOnly: true,
@@ -17,6 +19,12 @@ const REFRESH_COOKIE_OPTS = {
   sameSite: "lax" as const,
   secure: process.env.NODE_ENV === "production",
   maxAge: 30 * 24 * 60 * 60 * 1000,
+};
+
+/** 로그인 토큰 쿠키 발급 (비밀번호 로그인·소셜 로그인 공용) */
+export const setAuthCookies = (res: Response, tokens: { accessToken: string; refreshToken: string }) => {
+  res.cookie("accessToken", tokens.accessToken, ACCESS_COOKIE_OPTS);
+  res.cookie("refreshToken", tokens.refreshToken, REFRESH_COOKIE_OPTS);
 };
 
 const clearAuthCookies = (res: Response) => {
@@ -153,19 +161,35 @@ export const updateMe = async (req: AuthRequest, res: Response) => {
 export const changePassword = async (req: AuthRequest, res: Response) => {
   const { accessToken, refreshToken } = await authService.changePassword(
     req.userId!,
-    req.body.currentPassword as string,
+    req.body.currentPassword as string | undefined,
     req.body.newPassword as string,
   );
 
   // 다른 기기의 세션은 끊기고, 이 기기는 새 토큰으로 로그인 유지
   res.cookie("accessToken", accessToken, ACCESS_COOKIE_OPTS);
   res.cookie("refreshToken", refreshToken, REFRESH_COOKIE_OPTS);
-  res.status(200).json({ success: true, message: "비밀번호를 변경했습니다." });
+  res.status(200).json({ success: true, message: "비밀번호를 저장했습니다." });
 };
 
 export const deleteMe = async (req: AuthRequest, res: Response) => {
-  await authService.deleteAccount(req.userId!, req.body.password as string);
+  await authService.deleteAccount(req.userId!, req.body as { password?: string; email?: string });
 
   clearAuthCookies(res);
   res.status(200).json({ success: true, message: "회원 탈퇴가 완료되었습니다." });
+};
+
+/** 연결된 소셜 로그인 목록 */
+export const listOAuthAccounts = async (req: AuthRequest, res: Response) => {
+  const accounts = await authService.listOAuthAccounts(req.userId!);
+
+  res.status(200).json({ success: true, data: accounts });
+};
+
+/** 소셜 로그인 연결 해제 (경로의 제공자는 google·github·kakao) */
+export const unlinkOAuthAccount = async (req: AuthRequest, res: Response) => {
+  const provider = String(req.params.provider);
+  if (!isOAuthProviderKey(provider)) throw new AppError("연결된 소셜 계정이 없습니다.", 404);
+
+  await authService.unlinkOAuthAccount(req.userId!, PROVIDER_ENUM[provider]);
+  res.status(200).json({ success: true, message: "소셜 로그인 연결을 해제했습니다." });
 };

@@ -10,7 +10,7 @@ import { sendSms } from "./sms.service";
 import { removeResumeFiles } from "./resume.service";
 import { currentConsentRows, getConsentStatus } from "./consent.service";
 import { Prisma } from "@prisma/client";
-import type { ExperienceLevel } from "@prisma/client";
+import type { ExperienceLevel, OAuthProvider } from "@prisma/client";
 import type { UpdateProfileDto } from "../validations/auth.validation";
 
 const getResendClient = () => new Resend(process.env.RESEND_API_KEY);
@@ -28,7 +28,7 @@ const USER_NOT_FOUND_MESSAGE = "사용자를 찾을 수 없습니다.";
 // 401 은 프론트에서 토큰 만료로 보고 재발급을 시도하므로, 비밀번호 확인 실패는 400 으로 응답한다
 const WRONG_PASSWORD_MESSAGE = "비밀번호가 올바르지 않습니다.";
 
-const signTokens = (user: { id: string; tokenVersion: number }) => ({
+export const signTokens = (user: { id: string; tokenVersion: number }) => ({
   accessToken: jwt.sign({ userId: user.id }, process.env.JWT_SECRET!, { expiresIn: "1h" }),
   refreshToken: jwt.sign(
     { userId: user.id, tokenVersion: user.tokenVersion },
@@ -100,7 +100,8 @@ export const register = async ({
 export const login = async (email: string, password: string) => {
   const user = await prisma.user.findUnique({ where: { email } });
 
-  // 계정 없음 / 비밀번호 불일치를 같은 상태 코드·메시지·처리 시간으로 응답 (계정 존재 여부 비노출)
+  // 계정 없음 / 비밀번호 불일치를 같은 상태 코드·메시지·처리 시간으로 응답 (계정 존재 여부 비노출).
+  // 소셜 로그인으로만 가입해 비밀번호가 없는 계정도 더미 해시와 비교해 같은 실패로 응답한다
   const isMatch = await bcrypt.compare(password, user?.password ?? DUMMY_PASSWORD_HASH);
 
   if (!user || !isMatch) {
@@ -309,7 +310,7 @@ const isSameCode = (expected: string, actual: string) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
-// 내 정보 응답에 포함하는 필드 (비밀번호·전화번호·토큰 관련 필드는 제외)
+// 내 정보 응답에 포함하는 필드 (전화번호·토큰 관련 필드는 제외, 비밀번호는 설정 여부만 hasPassword 로 돌려준다)
 const ME_SELECT = {
   id: true,
   email: true,
@@ -322,7 +323,14 @@ const ME_SELECT = {
   reminderEnabled: true,
   role: true,
   createdAt: true,
+  password: true,
 } as const;
+
+/** 비밀번호 해시를 빼고 설정 여부(hasPassword)만 남긴다 */
+const toMe = <T extends { password: string | null }>({ password, ...rest }: T) => ({
+  ...rest,
+  hasPassword: password !== null,
+});
 
 /** 내 정보 + 현재 약관·방침 동의 상태 (consent.required 면 화면에서 재동의를 받는다) */
 export const getMe = async (userId: string) => {
@@ -332,7 +340,7 @@ export const getMe = async (userId: string) => {
   });
   if (!user) return null;
 
-  return { ...user, consent: await getConsentStatus(userId) };
+  return { ...toMe(user), consent: await getConsentStatus(userId) };
 };
 
 /** 프로필 수정. 검증된 값 중 허용 필드만 골라 반영한다 (보내지 않은 항목은 그대로) */
@@ -347,11 +355,13 @@ export const updateProfile = async (userId: string, dto: UpdateProfileDto) => {
   if (dto.reminderEnabled !== undefined) data.reminderEnabled = dto.reminderEnabled;
 
   try {
-    return await prisma.user.update({
-      where: { id: userId },
-      data,
-      select: ME_SELECT,
-    });
+    return toMe(
+      await prisma.user.update({
+        where: { id: userId },
+        data,
+        select: ME_SELECT,
+      }),
+    );
   } catch (error) {
     // 토큰 발급 뒤 계정이 삭제된 경우
     if (isRecordNotFound(error)) {
@@ -361,21 +371,27 @@ export const updateProfile = async (userId: string, dto: UpdateProfileDto) => {
   }
 };
 
-/** 로그인한 사용자의 비밀번호를 확인한다. 계정이 없으면 404, 틀리면 400 */
-const verifyOwnPassword = async (userId: string, password: string) => {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
+const findOwnUser = async (userId: string) => {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, password: true } });
   if (!user) throw new AppError(USER_NOT_FOUND_MESSAGE, 404);
+  return user;
+};
 
-  const isMatch = await bcrypt.compare(password, user.password);
+/** 비밀번호가 있는 계정의 비밀번호를 확인한다. 입력이 없거나 틀리면 400 */
+const verifyPassword = async (hash: string, password: string | undefined) => {
+  if (!password) throw new AppError("비밀번호를 입력해주세요.", 400);
+  const isMatch = await bcrypt.compare(password, hash);
   if (!isMatch) throw new AppError(WRONG_PASSWORD_MESSAGE, 400);
 };
 
 /**
  * 비밀번호 변경. tokenVersion 을 올려 다른 기기의 리프레시 토큰을 모두 무효화하고,
  * 요청한 기기에서는 로그인이 유지되도록 새 버전으로 토큰을 다시 발급해 돌려준다.
+ * 소셜 로그인으로만 가입해 비밀번호가 없는 계정은 현재 비밀번호 확인 없이 새로 설정한다.
  */
-export const changePassword = async (userId: string, currentPassword: string, newPassword: string) => {
-  await verifyOwnPassword(userId, currentPassword);
+export const changePassword = async (userId: string, currentPassword: string | undefined, newPassword: string) => {
+  const user = await findOwnUser(userId);
+  if (user.password !== null) await verifyPassword(user.password, currentPassword);
 
   const hashedPassword = await bcrypt.hash(newPassword, 10);
 
@@ -399,11 +415,17 @@ export const changePassword = async (userId: string, currentPassword: string, ne
 };
 
 /**
- * 회원 탈퇴. 비밀번호를 확인한 뒤 한 트랜잭션에서 사용자와 연결된 데이터를 모두 지운다.
+ * 회원 탈퇴. 본인 확인 뒤 한 트랜잭션에서 사용자와 연결된 데이터를 모두 지운다.
+ * 본인 확인은 비밀번호, 비밀번호가 없는 소셜 가입 계정은 가입 이메일 재입력으로 한다.
  * 이력서 S3 파일은 DB 커밋 뒤에 지우고, 실패하면 로그만 남긴다 (removeResumeFiles).
  */
-export const deleteAccount = async (userId: string, password: string) => {
-  await verifyOwnPassword(userId, password);
+export const deleteAccount = async (userId: string, confirm: { password?: string; email?: string }) => {
+  const user = await findOwnUser(userId);
+  if (user.password !== null) {
+    await verifyPassword(user.password, confirm.password);
+  } else if (!confirm.email || confirm.email.trim().toLowerCase() !== user.email.toLowerCase()) {
+    throw new AppError("가입한 이메일이 일치하지 않습니다.", 400);
+  }
 
   const fileUrls = await prisma.$transaction(async (tx) => {
     // 사용자 행을 잠가, 탈퇴 도중 다른 요청이 새 데이터를 만들지 못하게 한다
@@ -428,4 +450,35 @@ export const deleteAccount = async (userId: string, password: string) => {
   });
 
   await removeResumeFiles(fileUrls);
+};
+
+/** 연결된 소셜 로그인 목록 (제공자 쪽 고유 ID 는 내부 대조용이라 돌려주지 않는다) */
+export const listOAuthAccounts = (userId: string) =>
+  prisma.oAuthAccount.findMany({
+    where: { userId },
+    select: { provider: true, email: true, createdAt: true },
+    orderBy: { createdAt: "asc" },
+  });
+
+/**
+ * 소셜 로그인 연결 해제. 비밀번호가 없는 계정의 마지막 연결은 해제하지 않는다 (로그인 수단이 사라짐).
+ * 동시에 두 연결을 해제해 둘 다 지워지지 않도록 사용자 행을 잠근 뒤 남은 연결 수를 센다.
+ */
+export const unlinkOAuthAccount = async (userId: string, provider: OAuthProvider) => {
+  await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<{ hasPassword: boolean }[]>`
+      SELECT ("password" IS NOT NULL) AS "hasPassword" FROM "User" WHERE "id" = ${userId} FOR UPDATE
+    `;
+    const user = rows[0];
+    if (!user) throw new AppError(USER_NOT_FOUND_MESSAGE, 404);
+
+    const accounts = await tx.oAuthAccount.findMany({ where: { userId }, select: { id: true, provider: true } });
+    const target = accounts.find((account) => account.provider === provider);
+    if (!target) throw new AppError("연결된 소셜 계정이 없습니다.", 404);
+    if (!user.hasPassword && accounts.length <= 1) {
+      throw new AppError("마지막 로그인 수단은 해제할 수 없습니다. 비밀번호를 먼저 설정해주세요.", 400);
+    }
+
+    await tx.oAuthAccount.delete({ where: { id: target.id } });
+  });
 };
