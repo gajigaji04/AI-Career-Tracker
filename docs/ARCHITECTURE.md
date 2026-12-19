@@ -48,12 +48,13 @@ Browser ──HTTPS──▶ Nginx (frontend 컨테이너, 443)
 ## CI/CD
 
 ```
-PR → dev·main, push → dev : ci.yml     — backend(audit·tsc·test·커버리지) / frontend(audit·lint·test·커버리지·build)
-push → main               : deploy.yml — audit·test → Docker 이미지 빌드·푸시 → (SSH) EC2 compose pull·up
+PR → dev·main, push → dev : ci.yml     — backend(audit·tsc·test·커버리지) / frontend(audit·tsc·lint·test·커버리지·build)
+push → main               : deploy.yml — ci.yml 호출(같은 커밋) 통과 → Docker 이미지 빌드·푸시(latest + SHA) → (SSH) EC2 deploy-image.sh SHA
 ```
 
 - 작업 브랜치 → `dev` → `main`. `main` 머지는 자동 배포 (2026-11-28 부터 AWS 비용 문제로 운영 배포 보류, `dev` 까지만 머지)
 - 커버리지 기준: backend `services/`, frontend `api/`·`hooks/` 80%
+- 롤백: EC2 에서 `bash scripts/deploy-image.sh --list` 로 직전 SHA 확인 → `bash scripts/deploy-image.sh <SHA>`. 이미지만 되돌리며 DB 마이그레이션은 되돌리지 않는다 (호환되지 않는 마이그레이션은 TODO H-8)
 - 현재 SSH 배포 단계는 EC2 보안그룹을 관리자 IP로 제한한 뒤 동작하지 않아 수동 배포 중 (OIDC + SSM 전환 예정)
 
 ## 로컬 개발

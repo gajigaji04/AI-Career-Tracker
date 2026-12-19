@@ -38,22 +38,27 @@ jobs:
         with:
           context: ./backend
           push: true
-          tags: ${{ secrets.DOCKER_USERNAME }}/ai-careerhub-backend:latest
+          # latest 와 함께 커밋 SHA 태그를 붙인다. 배포·롤백은 SHA 태그로 한다 (scripts/deploy-image.sh)
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/ai-careerhub-backend:latest
+            ${{ secrets.DOCKER_USERNAME }}/ai-careerhub-backend:${{ github.sha }}
 
       - name: Build and push frontend image
         uses: docker/build-push-action@v5
         with:
           context: ./frontend
           push: true
-          tags: ${{ secrets.DOCKER_USERNAME }}/ai-careerhub-frontend:latest
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/ai-careerhub-frontend:latest
+            ${{ secrets.DOCKER_USERNAME }}/ai-careerhub-frontend:${{ github.sha }}
 
-      - name: Sync docker-compose.yml to EC2
+      - name: Sync docker-compose.yml and deploy script to EC2
         uses: appleboy/scp-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          source: "docker-compose.yml"
+          source: "docker-compose.yml,scripts/deploy-image.sh"
           target: "~/ai-careerhub"
 
       - name: Deploy to EC2
@@ -62,8 +67,7 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
+          # 이 커밋의 SHA 태그 이미지로 교체하고 배포 기록(deploy-history.log)을 남긴다
           script: |
             cd ~/ai-careerhub
-            docker compose pull
-            docker compose up -d --remove-orphans
-            docker image prune -f
+            bash scripts/deploy-image.sh ${{ github.sha }}

@@ -868,11 +868,11 @@ flowchart LR
 
 워크플로는 세 개입니다.
 
-**`.github/workflows/ci.yml`** — `dev`·`main` 대상 Pull Request, `dev` push 에서 실행 (머지 전·후 검사)
+**`.github/workflows/ci.yml`** — `dev`·`main` 대상 Pull Request, `dev` push 에서 실행 (머지 전·후 검사). `main` push 때는 `deploy.yml` 이 같은 커밋으로 호출한다 (배포 게이트)
 
 | Backend | Frontend |
 | --- | --- |
-| `npm ci` → `npm audit` → `tsc --noEmit` → `test:coverage` | `npm ci` → `npm audit` → `lint` → `test:coverage` → `build` |
+| `npm ci` → `npm audit` → `tsc --noEmit` → `test:coverage` | `npm ci` → `npm audit` → `tsc -b` → `lint` → `test:coverage` → `build` |
 
 - `test:coverage` 는 테스트 실행과 함께 계층별 커버리지 기준(백엔드 `services/`, 프론트 `api/`·`hooks/` 80%)을 검사합니다.
 - 작업 브랜치는 모두 `dev` 로 PR 을 보내므로, 머지 전에 이 검사가 실행됩니다.
@@ -883,19 +883,18 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A["push to main"] --> B["Checkout · Node.js 20"]
-    B --> C["backend: npm ci → npm audit → test"]
-    C --> D["frontend: npm ci → npm audit → test"]
-    C -->|실패| STOP["배포 중단"]
-    D -->|실패| STOP
-    D -->|통과| F["Docker 로그인"]
-    F --> G["backend · frontend 이미지 빌드 & 푸시"]
-    G --> I["docker-compose.yml SCP 전송"]
-    I --> J["SSH 접속 →<br/>docker compose pull && up -d"]
+    A["push to main"] --> B["ci.yml 호출 (같은 커밋)<br/>backend · frontend 검사"]
+    B -->|실패| STOP["배포 중단"]
+    B -->|통과| F["Docker 로그인"]
+    F --> G["이미지 빌드 & 푸시<br/>latest + 커밋 SHA 태그"]
+    G --> I["docker-compose.yml ·<br/>배포 스크립트 SCP 전송"]
+    I --> J["SSH 접속 →<br/>deploy-image.sh SHA"]
     J --> K["배포 완료"]
 ```
 
-테스트나 의존성 취약점 검사(high 이상)가 실패하면 Docker 빌드/배포 단계로 넘어가지 않습니다.
+배포는 같은 커밋으로 `ci.yml` 을 먼저 실행하고(배포 게이트), 의존성 취약점·타입 검사·lint·테스트·커버리지 기준·build 중 하나라도 실패하면 Docker 빌드/배포 단계로 넘어가지 않습니다.
+
+이미지는 `latest` 와 커밋 SHA 두 태그로 푸시합니다. EC2 에서는 `scripts/deploy-image.sh <SHA>` 가 그 SHA 이미지로 컨테이너를 교체하고 `deploy-history.log` 에 기록합니다. 롤백은 `--list` 로 직전 SHA 를 확인해 같은 스크립트로 실행합니다 (이미지만 되돌리고 DB 마이그레이션은 되돌리지 않음).
 
 > ⚠️ **현재 SSH 배포 단계는 동작하지 않습니다.** EC2 SSH 인바운드를 관리자 IP로 제한한 뒤 GitHub-hosted runner 가 접속할 수 없어,
 > 이미지 푸시 후 EC2 에서 수동으로 `docker compose pull && up -d` 를 실행합니다. SSH 대신 GitHub OIDC + AWS SSM Run Command 로 전환할 예정입니다.
