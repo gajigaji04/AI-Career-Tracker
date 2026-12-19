@@ -48,7 +48,7 @@ Browser ──HTTPS──▶ Nginx (frontend 컨테이너, 443)
 ## CI/CD
 
 ```
-PR → dev·main, push → dev : ci.yml     — backend(audit·tsc·test·커버리지) / frontend(audit·tsc·lint·test·커버리지·build)
+PR → dev·main, push → dev : ci.yml     — backend(audit·tsc·test·커버리지) / frontend(audit·tsc·lint·test·커버리지·build) / e2e(Playwright, 테스트 DB + 가짜 Groq)
 push → main               : deploy.yml — ci.yml 호출(같은 커밋) 통과 → Docker 이미지 빌드·푸시(latest + SHA) → (SSH) EC2 deploy-image.sh SHA (pull → migrate → up)
 ```
 

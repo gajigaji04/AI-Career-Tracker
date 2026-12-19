@@ -828,10 +828,27 @@ npm run test:coverage # 커버리지 포함 실행 (api/·hooks/ 80% 미만이�
 npm run lint
 ```
 
+**E2E (Playwright, `e2e/`)** — 회원가입 → 로그인 → 학습 기록 → 지원 추가 → AI 자소서 생성 → 회원 탈퇴를 실제 브라우저로 확인합니다.
+
+```bash
+# 테스트용 로컬 PostgreSQL 에 마이그레이션을 적용한 뒤 (localhost·127.0.0.1 이 아니면 실행을 거부)
+export E2E_DATABASE_URL="postgresql://careerhub:careerhub@127.0.0.1:5432/careerhub_e2e?schema=public"
+(cd backend && DATABASE_URL="$E2E_DATABASE_URL" npx prisma migrate deploy)
+
+cd e2e
+npm ci
+PW_CHANNEL=chrome npm test   # 시스템 Chrome 사용 (또는 npx playwright install chromium 후 npm test)
+```
+
+- 가짜 Groq 서버(`e2e/mock-groq.mjs`)를 띄우고 백엔드는 `GROQ_BASE_URL` 로 이 서버를 부릅니다. 실제 AI 를 부르지 않고, 프롬프트에 학습 기록·지원 회사가 들어갔는지도 확인합니다.
+- 백엔드(3100)·프론트(5180)는 개발 서버와 다른 포트로 띄우고, 백엔드는 `backend/.env` 대신 `.env.example` 값으로 실행합니다.
+- 매번 새 이메일로 가입하고 마지막에 탈퇴해서 테스트 DB 에 데이터를 남기지 않습니다.
+
 | 구분 | 테스트 파일 | 케이스 | 대상 |
 | --- | --- | --- | --- |
 | Backend | 29개 | 480개 | 서비스 유닛 테스트(auth·아이디 찾기·약관 동의·데이터 내보내기·study·project·application·resume·ai·aiUsage·mockInterview·reminder·dashboard·sms·calendar·공개 채용 공고·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) |
 | Frontend | 33개 | 362개 | cursor 목록 화면 (이력서·이력서 분석·AI 생성 기록: 더 보기·중복 제거·마지막 페이지·오류 재시도·빈 목록·전환 시 이전 기록 차단), 공통 `Modal` 포커스 유지·최신 `onClose` 호출, 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시, 모의 면접 화면(시작·답변·피드백·종료·지난 세션 이어하기), 약관 재동의 화면·회원가입 필수 동의·데이터 내보내기, 약관 자리 표시 화면 |
+| E2E | 1개 | 1개 (6단계) | 회원가입(필수 약관 동의) → 로그인 → 학습 기록 → 지원 추가 → AI 자소서 생성(가짜 Groq, 프롬프트 내용 확인) → 회원 탈퇴 |
 
 - 커버리지(2026-12-10 재측정, statements 기준)
   - 백엔드: 전체 93.7% · `services/` 97.6% · `controllers/` 73.3%. 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
@@ -839,7 +856,7 @@ npm run lint
   - 위 계층별 80% 기준은 CI 에서 강제합니다.
 - 통합 테스트는 단위 테스트가 잡지 못하는 문제(미들웨어 누락, 의존성 override 로 인한 런타임 오류)를 실제로 잡아낸 이력이 있습니다.
 - DB 는 테스트에서 mock 으로 대체합니다. 마이그레이션·FK 동작은 로컬 Postgres(`docker-compose.dev.yml`)에 적용해서 따로 확인합니다.
-- 백엔드·프론트 테스트 모두 PR 검사(CI)와 배포 파이프라인의 필수 게이트입니다.
+- 백엔드·프론트·E2E 테스트 모두 PR 검사(CI)와 배포 파이프라인의 필수 게이트입니다.
 
 ---
 
@@ -877,6 +894,7 @@ flowchart LR
 | `npm ci` → `npm audit` → `tsc --noEmit` → `test:coverage` | `npm ci` → `npm audit` → `tsc -b` → `lint` → `test:coverage` → `build` |
 
 - `test:coverage` 는 테스트 실행과 함께 계층별 커버리지 기준(백엔드 `services/`, 프론트 `api/`·`hooks/` 80%)을 검사합니다.
+- `e2e` job 은 PostgreSQL 서비스 컨테이너에 마이그레이션을 적용하고 가짜 Groq 서버로 핵심 흐름 E2E(Playwright)를 실행합니다. 실패하면 리포트를 artifact 로 올립니다.
 - 작업 브랜치는 모두 `dev` 로 PR 을 보내므로, 머지 전에 이 검사가 실행됩니다.
 
 **`.github/workflows/close-issues.yml`** — `dev` 로 머지된 PR 본문의 `Closes #N` 이슈를 닫음 (GitHub 기본 동작은 기본 브랜치 머지 때만 닫힘)

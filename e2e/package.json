@@ -1,0 +1,13 @@
+{
+  "name": "careerhub-e2e",
+  "private": true,
+  "version": "0.0.0",
+  "description": "CareerHub 핵심 흐름 E2E (Playwright). 실행 방법은 README 'E2E 테스트' 참고",
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}
