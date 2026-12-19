@@ -5,7 +5,7 @@ import { useMe } from "../../hooks/useMe";
 import { logout } from "../../api/auth";
 import BrandLogo from "../common/BrandLogo";
 import Icon from "../common/Icon";
-import { NAV_GROUPS } from "./navItems";
+import { ADMIN_NAV_GROUP, NAV_GROUPS } from "./navItems";
 import styles from "./Sidebar.module.css";
 
 type SidebarProps = {
@@ -21,6 +21,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
 
   const name = data?.data?.name?.trim();
   const email = data?.data?.email;
+  const navGroups = data?.data?.role === "ADMIN" ? [...NAV_GROUPS, ADMIN_NAV_GROUP] : NAV_GROUPS;
 
   const handleLogout = async () => {
     try {
@@ -66,7 +67,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
         </div>
 
         <nav className={styles.nav}>
-          {NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <div key={group.label} className={styles.group}>
               <p className={styles.groupLabel}>{group.label}</p>
               <ul className={styles.list}>

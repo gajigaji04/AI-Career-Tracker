@@ -31,6 +31,8 @@ export type Me = AuthUser & {
   interestedStack: string[];
   /** 마감일·면접 D-1 리마인더 수신 (기본 꺼짐) */
   reminderEnabled: boolean;
+  /** ADMIN 이면 관리자 메뉴를 보여 준다 (권한 확인은 서버가 한다) */
+  role: "USER" | "ADMIN";
   createdAt: string;
   /** GET /auth/me 에만 있다 (PATCH 응답에는 없음 → 없으면 재동의를 묻지 않는다) */
   consent?: ConsentStatus;

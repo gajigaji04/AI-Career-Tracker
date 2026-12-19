@@ -17,7 +17,7 @@ export const AI_FEATURES: readonly AiFeature[] = [
   "MOCK_INTERVIEW",
 ];
 
-const FEATURE_LABELS: Record<AiFeature, string> = {
+export const FEATURE_LABELS: Record<AiFeature, string> = {
   COVER_LETTER: "자기소개서 생성",
   INTERVIEW_QUESTIONS: "면접 질문 생성",
   JOB_FIT: "공고 적합도 분석",

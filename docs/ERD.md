@@ -26,6 +26,7 @@
 | passwordResetToken | String? (unique) | 비밀번호 재설정 토큰 (1회용) |
 | passwordResetTokenExpiresAt | DateTime? | 재설정 토큰 만료 시각 (1시간) |
 | tokenVersion | Int | Refresh Token 버전 (기본 0). 로그아웃·비밀번호 재설정 시 +1 → 이전 Refresh Token 전부 무효 |
+| role | Enum | USER, ADMIN (기본 `USER`). 관리자 화면(`GET /admin/stats`) 접근 권한. 인증 때마다 DB 에서 읽으므로 바꾸면 바로 반영. API·화면으로는 바꿀 수 없고 운영자가 DB 에서 직접 변경 |
 | createdAt / updatedAt | DateTime | 생성일 / 수정일 |
 
 ---

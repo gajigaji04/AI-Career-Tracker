@@ -320,6 +320,7 @@ const ME_SELECT = {
   yearsOfExperience: true,
   interestedStack: true,
   reminderEnabled: true,
+  role: true,
   createdAt: true,
 } as const;
 

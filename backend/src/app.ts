@@ -14,6 +14,7 @@ import resumeRouter from "./routes/resume.route";
 import calendarRouter from "./routes/calendar.route";
 import jobPostingRouter from "./routes/jobPosting.route";
 import publicJobPostingRouter from "./routes/publicJobPosting.route";
+import adminRouter from "./routes/admin.route";
 
 import { errorHandler } from "./middlewares/error.middleware";
 import { prisma } from "./prisma/prisma";
@@ -74,6 +75,7 @@ app.use("/resumes", resumeRouter);
 app.use("/calendar", calendarRouter);
 app.use("/job-postings", jobPostingRouter);
 app.use("/public-job-postings", publicJobPostingRouter);
+app.use("/admin", adminRouter);
 
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 

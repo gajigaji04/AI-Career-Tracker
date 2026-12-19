@@ -38,3 +38,9 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
 ];
+
+/** 관리자(role ADMIN)에게만 보이는 메뉴 */
+export const ADMIN_NAV_GROUP: NavGroup = {
+  label: "운영",
+  items: [{ to: "/app/admin", label: "관리자", icon: "shield" }],
+};

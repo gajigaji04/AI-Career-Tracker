@@ -24,6 +24,7 @@ const ME = {
     yearsOfExperience: null,
     interestedStack: [],
       reminderEnabled: false,
+      role: "USER" as const,
     createdAt: "2026-11-01T00:00:00.000Z",
   },
 };

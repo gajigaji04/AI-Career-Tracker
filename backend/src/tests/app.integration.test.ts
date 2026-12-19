@@ -9,6 +9,7 @@ vi.mock("../prisma/prisma", () => ({
   prisma: {
     user: {
       findUnique: vi.fn(),
+      count: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -1452,6 +1453,72 @@ describe("요청 id·오류 추적 연결 지점 (C5)", () => {
     expect(invalid.status).toBe(400);
     expect(unauthorized.body.requestId).toBeUndefined();
     expect(reporter).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /admin/stats — 관리자 전용 (D3)", () => {
+  const token = () => jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" });
+  const mockAiUsage = vi.mocked(prisma.aiUsage);
+  const mockQueryRaw = vi.mocked(prisma.$queryRaw);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUser.count.mockResolvedValue(0 as never);
+    mockAiUsage.groupBy.mockResolvedValue([] as never);
+    mockQueryRaw.mockResolvedValue([] as never);
+  });
+
+  it("로그인하지 않으면 401", async () => {
+    const res = await request(app).get("/admin/stats");
+
+    expect(res.status).toBe(401);
+  });
+
+  it("일반 사용자는 403 이고 집계 쿼리까지 가지 않는다", async () => {
+    mockUser.findUnique.mockResolvedValue({ id: fakeUser.id, role: "USER" } as never);
+
+    const res = await request(app).get("/admin/stats").set("Cookie", [`accessToken=${token()}`]);
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ success: false, message: "관리자만 접근할 수 있습니다." });
+    expect(mockUser.count).not.toHaveBeenCalled();
+    expect(mockQueryRaw).not.toHaveBeenCalled();
+  });
+
+  it("권한은 토큰이 아니라 요청마다 DB 에서 읽는다 (인증 조회에 role 포함)", async () => {
+    mockUser.findUnique.mockResolvedValue({ id: fakeUser.id, role: "ADMIN" } as never);
+
+    const res = await request(app).get("/admin/stats").set("Cookie", [`accessToken=${token()}`]);
+
+    expect(res.status).toBe(200);
+    expect(mockUser.findUnique).toHaveBeenCalledWith({ where: { id: fakeUser.id }, select: { id: true, role: true } });
+  });
+
+  it("관리자는 기간별 집계를 받는다 (days 기본 7, 30 허용)", async () => {
+    mockUser.findUnique.mockResolvedValue({ id: fakeUser.id, role: "ADMIN" } as never);
+    mockUser.count.mockResolvedValueOnce(10 as never).mockResolvedValueOnce(2 as never);
+
+    const week = await request(app).get("/admin/stats").set("Cookie", [`accessToken=${token()}`]);
+    const month = await request(app).get("/admin/stats?days=30").set("Cookie", [`accessToken=${token()}`]);
+
+    expect(week.status).toBe(200);
+    expect(week.body.data.period.days).toBe(7);
+    expect(week.body.data.users).toEqual({ total: 10, newInPeriod: 2 });
+    expect(week.body.data.daily).toHaveLength(7);
+    expect(week.body.data.aiUsage.byFeature).toHaveLength(5);
+    expect(month.status).toBe(200);
+    expect(month.body.data.daily).toHaveLength(30);
+  });
+
+  it("days 가 7·30 이 아니거나 모르는 쿼리가 있으면 400", async () => {
+    mockUser.findUnique.mockResolvedValue({ id: fakeUser.id, role: "ADMIN" } as never);
+
+    const bad = await request(app).get("/admin/stats?days=90").set("Cookie", [`accessToken=${token()}`]);
+    const extra = await request(app).get("/admin/stats?userId=abc").set("Cookie", [`accessToken=${token()}`]);
+
+    expect(bad.status).toBe(400);
+    expect(extra.status).toBe(400);
+    expect(mockUser.count).not.toHaveBeenCalled();
   });
 });
 

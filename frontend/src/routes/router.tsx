@@ -29,6 +29,7 @@ const MockInterviewPage = lazy(() => import("../pages/MockInterviewPage"));
 const LegalPage = lazy(() => import("../pages/LegalPage"));
 const PublicJobsPage = lazy(() => import("../pages/PublicJobsPage"));
 const PublicJobDetailPage = lazy(() => import("../pages/PublicJobDetailPage"));
+const AdminPage = lazy(() => import("../pages/AdminPage"));
 
 const PageFallback = () => (
   <div
@@ -105,6 +106,7 @@ export const router = createBrowserRouter([
           { path: "mock-interview", element: withSuspense(<MockInterviewPage />) },
           { path: "resumes", element: withSuspense(<ResumePage />) },
           { path: "profile", element: withSuspense(<ProfilePage />) },
+          { path: "admin", element: withSuspense(<AdminPage />) },
         ],
       },
     ],

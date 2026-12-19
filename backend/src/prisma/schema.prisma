@@ -20,6 +20,12 @@ enum ExperienceLevel {
   EXPERIENCED_DEVELOPER
 }
 
+// 관리자 화면(D3) 접근 권한. 관리자 부여는 운영자가 DB 에서 직접 바꾼다 (API·화면 없음)
+enum UserRole {
+  USER
+  ADMIN
+}
+
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
@@ -42,6 +48,8 @@ model User {
   passwordResetTokenExpiresAt  DateTime?
 
   tokenVersion Int @default(0)
+
+  role UserRole @default(USER)
 
   // 마감일·면접 D-1 리마인더 수신 여부 (opt-in, 기본 꺼짐)
   reminderEnabled Boolean @default(false)

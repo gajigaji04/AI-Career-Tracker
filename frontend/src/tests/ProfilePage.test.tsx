@@ -21,6 +21,7 @@ const ME: Me = {
   yearsOfExperience: 2,
   interestedStack: ["Node.js", "Docker"],
   reminderEnabled: false,
+  role: "USER" as const,
   createdAt: "2026-11-01T03:00:00.000Z",
 };
 

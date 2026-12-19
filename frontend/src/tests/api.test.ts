@@ -6,6 +6,7 @@ import * as aiApi from "../api/ai";
 import * as applicationApi from "../api/application";
 import * as calendarApi from "../api/calendar";
 import * as dashboardApi from "../api/dashboard";
+import * as adminApi from "../api/admin";
 import * as projectApi from "../api/project";
 import * as resumeApi from "../api/resume";
 import * as studyApi from "../api/study";
@@ -231,6 +232,15 @@ describe("API 모듈", () => {
   it("logout 은 POST /auth/logout 을 보내고 값을 돌려주지 않는다", async () => {
     await expect(authApi.logout()).resolves.toBeUndefined();
     expect(lastRequest()).toMatchObject({ method: "POST", url: "/auth/logout" });
+  });
+
+  it("getAdminStats 는 GET /admin/stats 에 기간(days)을 쿼리로 보낸다 (D3)", async () => {
+    await adminApi.getAdminStats("30");
+
+    const config = requests.at(-1)!;
+    expect(config.method).toBe("get");
+    expect(config.url).toBe("/admin/stats");
+    expect(config.params).toEqual({ days: "30" });
   });
 
   it("getCalendarEvents 는 GET /calendar 에 기간을 쿼리로 보낸다", async () => {
