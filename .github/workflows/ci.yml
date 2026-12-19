@@ -7,10 +7,14 @@ on:
   push:
     branches: [dev]
   workflow_dispatch:
+  # main 배포(deploy.yml)가 같은 커밋으로 이 워크플로를 먼저 호출한다 (배포 게이트)
+  workflow_call:
 
+# github.workflow 는 호출된 경우 호출한 워크플로 이름(Deploy)이 되므로 단독 실행과 그룹이 겹치지 않는다.
+# main(배포 게이트)에서는 진행 중인 검사를 취소하지 않는다
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -36,6 +40,7 @@ jobs:
       - name: Audit
         run: npm audit --omit=dev --audit-level=high
 
+      # 백엔드는 ESLint 를 쓰지 않는다 (린터 추가는 패키지 추가라 별도 승인). 타입 검사가 정적 검사 단계
       - name: Typecheck
         run: npx tsc --noEmit
 
@@ -62,6 +67,10 @@ jobs:
 
       - name: Audit
         run: npm audit --omit=dev --audit-level=high
+
+      # tsconfig.app·node 모두 noEmit 이라 검사만 한다. Build 의 tsc -b 는 같은 buildinfo 를 재사용
+      - name: Typecheck
+        run: npx tsc -b
 
       - name: Lint
         run: npm run lint
