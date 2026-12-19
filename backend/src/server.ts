@@ -4,6 +4,7 @@
 import "dotenv/config";
 import app from "./app";
 import { logger } from "./config/logger";
+import { reportError } from "./config/errorReporter";
 import { prisma } from "./prisma/prisma";
 import { SANDBOX_SENDER_HINT, getMailFrom, isSandboxSender } from "./config/mail";
 
@@ -22,7 +23,8 @@ const server = app.listen(port, () => {
 let shuttingDown = false;
 
 // 배포·재시작 시 새 요청은 받지 않고, 처리 중인 요청을 마친 뒤 DB 연결을 정리하고 종료
-const shutdown = (signal: string) => {
+// exitCode: 프로세스 수준 오류로 끝낼 때는 1 (컨테이너 재시작 정책이 다시 띄운다)
+const shutdown = (signal: string, exitCode = 0) => {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, "shutdown started");
@@ -38,10 +40,23 @@ const shutdown = (signal: string) => {
       await prisma.$disconnect();
     } finally {
       logger.info("shutdown complete");
-      process.exit(err ? 1 : 0);
+      process.exit(err ? 1 : exitCode);
     }
   });
 };
 
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
+
+// 처리되지 않은 오류는 Node 기본 동작(즉시 종료) 대신 로그·오류 추적에 남긴 뒤 정리하고 종료한다.
+// 오류 추적 서비스(Sentry 등)는 여기보다 먼저 setErrorReporter 로 등록한다 (config/errorReporter.ts)
+process.on("unhandledRejection", (reason) => {
+  logger.fatal({ err: reason }, "unhandled promise rejection");
+  reportError(reason, { source: "unhandledRejection" });
+  shutdown("unhandledRejection", 1);
+});
+process.on("uncaughtException", (error) => {
+  logger.fatal({ err: error }, "uncaught exception");
+  reportError(error, { source: "uncaughtException" });
+  shutdown("uncaughtException", 1);
+});

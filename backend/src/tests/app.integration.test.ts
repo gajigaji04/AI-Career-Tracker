@@ -117,6 +117,7 @@ process.env.ALLOWED_ORIGIN = "http://localhost:5173";
 process.env.GROQ_API_KEY = "test-groq-key";
 
 import { prisma } from "../prisma/prisma";
+import { setErrorReporter } from "../config/errorReporter";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import express from "express";
@@ -469,7 +470,7 @@ describe("약관 재동의·내 데이터 내보내기 (D1)", () => {
 
     expect(res.status).toBe(200);
     // 다른 Origin 의 프론트가 파일 이름을 읽을 수 있어야 한다
-    expect(res.headers["access-control-expose-headers"]).toBe("Content-Disposition");
+    expect(res.headers["access-control-expose-headers"]).toBe("Content-Disposition,X-Request-Id");
     expect(res.headers["content-disposition"]).toMatch(/^attachment; filename="careerhub-export-\d{8}\.json"$/);
     expect(res.headers["cache-control"]).toBe("no-store");
     expect(res.body.profile).toEqual({ id: fakeUser.id, email: fakeUser.email, name: fakeUser.name });
@@ -1393,6 +1394,64 @@ describe("POST /resumes — 허용하지 않는 파일 형식", () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ success: false, message: "이력서 파일은 10MB 이하만 업로드할 수 있습니다." });
     expect(vi.mocked(prisma.resume).create).not.toHaveBeenCalled();
+  });
+});
+
+describe("요청 id·오류 추적 연결 지점 (C5)", () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const token = () => jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setErrorReporter(null);
+  });
+
+  it("모든 응답에 X-Request-Id 를 붙이고 다른 Origin 에서도 읽을 수 있게 노출한다", async () => {
+    const res = await request(app).get("/no-such-route").set("Origin", "http://localhost:5173");
+
+    expect(res.headers["x-request-id"]).toMatch(UUID);
+    expect(res.headers["access-control-expose-headers"]).toContain("X-Request-Id");
+  });
+
+  it("앞단이 넘긴 안전한 X-Request-Id 는 이어 쓰고, 허용하지 않는 값은 새로 만든다", async () => {
+    const kept = await request(app).get("/no-such-route").set("X-Request-Id", "nginx-abc123");
+    expect(kept.headers["x-request-id"]).toBe("nginx-abc123");
+
+    const replaced = await request(app).get("/no-such-route").set("X-Request-Id", "a".repeat(65));
+    expect(replaced.headers["x-request-id"]).toMatch(UUID);
+  });
+
+  it("예상하지 못한 오류(500)는 응답에 요청 id 를 넣고 오류 추적 reporter 에 문맥과 함께 넘긴다", async () => {
+    const reporter = vi.fn();
+    setErrorReporter(reporter);
+    mockUser.findUnique.mockRejectedValueOnce(new Error("db down"));
+
+    const res = await request(app)
+      .post("/studies?q=private")
+      .set("Cookie", [`accessToken=${token()}`])
+      .send({});
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ success: false, message: "Internal Server Error", requestId: res.headers["x-request-id"] });
+    expect(reporter).toHaveBeenCalledTimes(1);
+    const [error, context] = reporter.mock.calls[0]!;
+    expect((error as Error).message).toBe("db down");
+    // 경로에는 쿼리 문자열을 넣지 않는다
+    expect(context).toEqual({ source: "request", requestId: res.headers["x-request-id"], method: "POST", path: "/studies" });
+  });
+
+  it("의도된 오류 응답(AppError·검증 실패·401)은 reporter 에 넘기지 않는다", async () => {
+    const reporter = vi.fn();
+    setErrorReporter(reporter);
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+
+    const unauthorized = await request(app).post("/studies").send({});
+    const invalid = await request(app).post("/studies").set("Cookie", [`accessToken=${token()}`]).send({});
+
+    expect(unauthorized.status).toBe(401);
+    expect(invalid.status).toBe(400);
+    expect(unauthorized.body.requestId).toBeUndefined();
+    expect(reporter).not.toHaveBeenCalled();
   });
 });
 

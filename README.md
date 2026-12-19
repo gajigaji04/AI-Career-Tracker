@@ -498,7 +498,7 @@ erDiagram
 | GET | `/ai/usage` | 오늘의 AI 기능별 사용량·남은 횟수 (하루 10회, 한국 시간 0시 초기화) | ✓ |
 | GET | `/health` | 서버 / DB 상태 확인 (모니터링용) | ✗ |
 
-공통 에러 응답 (`{ success: false, message }` 또는 검증 실패 시 `{ success: false, errors }`):
+공통 에러 응답 (`{ success: false, message }` 또는 검증 실패 시 `{ success: false, errors }`). 모든 응답에 `X-Request-Id` 헤더가 붙고, 예상하지 못한 오류(500)는 본문에도 `requestId` 를 넣어 서버 로그에서 그 요청을 찾을 수 있습니다:
 
 | 상태 코드 | 의미 |
 | --- | --- |
@@ -846,12 +846,12 @@ PW_CHANNEL=chrome npm test   # 시스템 Chrome 사용 (또는 npx playwright in
 
 | 구분 | 테스트 파일 | 케이스 | 대상 |
 | --- | --- | --- | --- |
-| Backend | 29개 | 480개 | 서비스 유닛 테스트(auth·아이디 찾기·약관 동의·데이터 내보내기·study·project·application·resume·ai·aiUsage·mockInterview·reminder·dashboard·sms·calendar·공개 채용 공고·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) |
+| Backend | 30개 | 491개 | 서비스 유닛 테스트(auth·아이디 찾기·약관 동의·데이터 내보내기·study·project·application·resume·ai·aiUsage·mockInterview·reminder·dashboard·sms·calendar·공개 채용 공고·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) + 관측(요청 id·로그의 쿠키·인증 헤더 가림·500 오류 추적 연결 지점) |
 | Frontend | 33개 | 362개 | cursor 목록 화면 (이력서·이력서 분석·AI 생성 기록: 더 보기·중복 제거·마지막 페이지·오류 재시도·빈 목록·전환 시 이전 기록 차단), 공통 `Modal` 포커스 유지·최신 `onClose` 호출, 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시, 모의 면접 화면(시작·답변·피드백·종료·지난 세션 이어하기), 약관 재동의 화면·회원가입 필수 동의·데이터 내보내기, 약관 자리 표시 화면 |
 | E2E | 1개 | 1개 (6단계) | 회원가입(필수 약관 동의) → 로그인 → 학습 기록 → 지원 추가 → AI 자소서 생성(가짜 Groq, 프롬프트 내용 확인) → 회원 탈퇴 |
 
-- 커버리지(2026-12-10 재측정, statements 기준)
-  - 백엔드: 전체 93.7% · `services/` 97.6% · `controllers/` 73.3%. 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
+- 커버리지(statements 기준, 백엔드 2026-12-19 · 프론트엔드 2026-12-10 재측정)
+  - 백엔드: 전체 93.8% · `services/` 97.6% · `controllers/` 73.3%. 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
   - 프론트엔드: 전체 84.2% · `api/` 92.4% · `hooks/` 97.5% · `pages/` 72.5%. 화면(`pages/`)은 핵심 화면 위주로 테스트하고 있습니다.
   - 위 계층별 80% 기준은 CI 에서 강제합니다.
 - 통합 테스트는 단위 테스트가 잡지 못하는 문제(미들웨어 누락, 의존성 override 로 인한 런타임 오류)를 실제로 잡아낸 이력이 있습니다.

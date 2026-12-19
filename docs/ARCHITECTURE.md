@@ -17,7 +17,9 @@ Browser ──HTTPS──▶ Nginx (frontend 컨테이너, 443)
 ```
 
 - 계층: `route`(경로·미들웨어 조합, Swagger 주석) → `controller`(요청/응답만) → `service`(비즈니스 로직 + Prisma 쿼리, 소유권 확인)
-- 에러: 예상 가능한 실패는 `AppError(message, status)` → `errorHandler` 가 상태 코드로 응답, 그 외는 500 + pino 로그
+- 에러: 예상 가능한 실패는 `AppError(message, status)` → `errorHandler` 가 상태 코드로 응답, 그 외는 500 + pino 로그 + 오류 추적 연결 지점(`config/errorReporter.ts`, 지금은 등록된 서비스 없음)
+- 로그: pino (운영은 한 줄 JSON·ISO 시각·`service` 필드, 개발은 pino-pretty). 요청마다 `X-Request-Id`(앞단 값 이어 쓰기 또는 UUID)를 `req.id` 로 남기고 응답 헤더로 돌려줌. 5xx 는 error·4xx 는 warn. 쿠키·인증 헤더·`set-cookie` 는 `[REDACTED]`
+- 프로세스 오류: `unhandledRejection`·`uncaughtException` 은 fatal 로그 + 오류 추적 후 graceful shutdown(종료 코드 1) → 컨테이너 재시작 정책이 다시 띄움
 - 인증: httpOnly 쿠키(Access 1시간 / Refresh 30일), Refresh 는 `tokenVersion` 으로 서버 측 무효화
 - 동시 요청: 공고로 지원 내역 만들기·적합도 분석 요청은 트랜잭션 안에서 공고 행을 `SELECT ... FOR UPDATE` 로 잠가 중복 생성을 막는다 (409)
 

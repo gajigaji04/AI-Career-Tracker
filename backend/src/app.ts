@@ -18,6 +18,7 @@ import publicJobPostingRouter from "./routes/publicJobPosting.route";
 import { errorHandler } from "./middlewares/error.middleware";
 import { prisma } from "./prisma/prisma";
 import { logger } from "./config/logger";
+import { REQUEST_ID_HEADER, genReqId } from "./config/requestId";
 
 import swaggerUi from "swagger-ui-express";
 import { swaggerSpec } from "./config/swagger";
@@ -41,17 +42,25 @@ app.use(
       callback(null, !origin || allowedOrigins.includes(origin));
     },
     credentials: true,
-    // 내 데이터 내보내기 파일 이름을 프론트가 읽을 수 있게 노출 (다른 Origin 일 때 기본으로 숨겨짐)
-    exposedHeaders: ["Content-Disposition"],
+    // 내 데이터 내보내기 파일 이름·요청 id 를 프론트가 읽을 수 있게 노출 (다른 Origin 일 때 기본으로 숨겨짐)
+    exposedHeaders: ["Content-Disposition", REQUEST_ID_HEADER],
   }),
 );
 app.use(cookieParser());
 app.use(express.json());
 // 요청마다 고유 ID를 붙여서, 장애가 나면 그 요청 하나의 로그만 골라 추적할 수 있게 함.
+// 앞단이 X-Request-Id 를 넘기면 이어 쓰고, 응답 헤더 X-Request-Id 로 돌려준다 (config/requestId.ts).
 app.use(
   pinoHttp({
     logger,
+    genReqId,
     autoLogging: { ignore: (req) => req.url === "/health" },
+    // 5xx 는 error, 4xx 는 warn 으로 남겨 로그 수집기에서 수준별로 걸러 볼 수 있게 한다
+    customLogLevel: (_req, res, err) => {
+      if (err || res.statusCode >= 500) return "error";
+      if (res.statusCode >= 400) return "warn";
+      return "info";
+    },
   }),
 );
 
