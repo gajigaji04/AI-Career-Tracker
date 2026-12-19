@@ -594,10 +594,11 @@ docker build -t careerhub-backend ./backend
 docker build -t careerhub-frontend ./frontend
 
 # 배포 환경과 동일하게 실행 (사전에 .env, docker-compose.yml 필요)
+docker compose run --rm migrate   # 마이그레이션 먼저 (prisma migrate deploy)
 docker compose up -d
 ```
 
-- 백엔드 컨테이너는 시작 시 `prisma migrate deploy` 로 마이그레이션을 적용한 뒤 서버를 띄웁니다.
+- 마이그레이션은 컨테이너 시작 때 하지 않고 `migrate` 서비스(백엔드와 같은 이미지, `profiles` 라서 `up -d` 로는 뜨지 않음)로 따로 적용합니다. 운영 배포에서는 `scripts/deploy-image.sh` 가 서버 교체 전에 실행하고, 실패하면 서버 컨테이너를 바꾸지 않습니다.
 - 포트는 `PORT` 환경 변수로 바꿀 수 있습니다 (기본 3000).
 - `docker stop` 시 SIGTERM 을 받아 처리 중인 요청을 마치고 DB 연결을 정리한 뒤 종료합니다 (graceful shutdown).
 
@@ -750,6 +751,7 @@ Vercel/Render 같은 더 쉬운 선택지가 있었지만, "배포해봤다"라�
 - **원인**: 컨테이너 시작 스크립트에 `prisma migrate deploy`가 빠져 있어서, 로컬에서만 마이그레이션을 적용하고 프로덕션 DB에는 스키마가 반영되지 않음
 - **해결**: `backend/Dockerfile`의 `CMD`를 `npx prisma migrate deploy && node dist/server.js`로 바꿔서, 컨테이너가 시작될 때마다 마이그레이션을 자동 적용
 - **배운 점**: "마이그레이션 파일을 커밋했다" ≠ "프로덕션에 반영됐다". 배포 파이프라인 안에 마이그레이션 적용 단계를 명시적으로 넣어야 함
+- **이후**: 컨테이너가 재시작·롤백될 때마다 마이그레이션이 다시 도는 문제가 있어, 배포 단계(`migrate` 서비스 → 성공해야 서버 교체)로 분리함
 
 ### 3. Resend 이메일이 프로덕션에서만 전송 안 됨
 
@@ -888,13 +890,13 @@ flowchart TD
     B -->|통과| F["Docker 로그인"]
     F --> G["이미지 빌드 & 푸시<br/>latest + 커밋 SHA 태그"]
     G --> I["docker-compose.yml ·<br/>배포 스크립트 SCP 전송"]
-    I --> J["SSH 접속 →<br/>deploy-image.sh SHA"]
+    I --> J["SSH 접속 → deploy-image.sh SHA<br/>pull → migrate → up -d"]
     J --> K["배포 완료"]
 ```
 
 배포는 같은 커밋으로 `ci.yml` 을 먼저 실행하고(배포 게이트), 의존성 취약점·타입 검사·lint·테스트·커버리지 기준·build 중 하나라도 실패하면 Docker 빌드/배포 단계로 넘어가지 않습니다.
 
-이미지는 `latest` 와 커밋 SHA 두 태그로 푸시합니다. EC2 에서는 `scripts/deploy-image.sh <SHA>` 가 그 SHA 이미지로 컨테이너를 교체하고 `deploy-history.log` 에 기록합니다. 롤백은 `--list` 로 직전 SHA 를 확인해 같은 스크립트로 실행합니다 (이미지만 되돌리고 DB 마이그레이션은 되돌리지 않음).
+이미지는 `latest` 와 커밋 SHA 두 태그로 푸시합니다. EC2 에서는 `scripts/deploy-image.sh <SHA>` 가 그 SHA 이미지를 받고 → 마이그레이션(`docker compose run --rm migrate`)을 적용한 뒤 → 컨테이너를 교체하고 `deploy-history.log` 에 기록합니다. 마이그레이션이 실패하면 컨테이너를 바꾸지 않습니다. 롤백은 `--list` 로 직전 SHA 를 확인해 `--rollback <SHA>` 로 실행합니다 (마이그레이션 없이 이미지만 되돌림, DB 는 되돌리지 않음).
 
 > ⚠️ **현재 SSH 배포 단계는 동작하지 않습니다.** EC2 SSH 인바운드를 관리자 IP로 제한한 뒤 GitHub-hosted runner 가 접속할 수 없어,
 > 이미지 푸시 후 EC2 에서 수동으로 `docker compose pull && up -d` 를 실행합니다. SSH 대신 GitHub OIDC + AWS SSM Run Command 로 전환할 예정입니다.

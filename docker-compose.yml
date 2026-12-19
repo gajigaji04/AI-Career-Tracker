@@ -21,6 +21,17 @@ services:
     networks:
       - app
 
+  # 마이그레이션 전용 (backend 와 같은 이미지). profiles 라서 up -d 로는 뜨지 않고
+  # scripts/deploy-image.sh 가 서버 교체 전에 docker compose run --rm migrate 로 한 번 실행한다
+  migrate:
+    image: ${DOCKER_USERNAME}/ai-careerhub-backend:${IMAGE_TAG:-latest}
+    env_file: .env
+    command: ["npx", "prisma", "migrate", "deploy", "--schema=src/prisma/schema.prisma"]
+    profiles: ["migrate"]
+    restart: "no"
+    networks:
+      - app
+
 networks:
   app:
     driver: bridge

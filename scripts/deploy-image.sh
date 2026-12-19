@@ -4,16 +4,17 @@
 # ⚠️ 운영 미검증 스크립트 (AWS 비용 문제로 운영 작업 보류 중에 작성). 운영 재개 후 첫 배포에서 확인할 것.
 #
 # 사용법 (EC2, docker-compose.yml 이 있는 디렉토리 기준):
-#   bash scripts/deploy-image.sh <커밋 SHA 40자>   # 그 커밋의 이미지로 교체 (롤백도 같은 방법)
-#   bash scripts/deploy-image.sh --list            # 배포 기록 (최근 20건)
-#   bash scripts/deploy-image.sh --current         # 지금 떠 있는 컨테이너의 이미지
+#   bash scripts/deploy-image.sh <커밋 SHA 40자>              # 배포: 이미지 받기 → 마이그레이션 → 컨테이너 교체
+#   bash scripts/deploy-image.sh --rollback <커밋 SHA 40자>   # 롤백: 마이그레이션 없이 그 이미지로 교체
+#   bash scripts/deploy-image.sh --list                       # 배포 기록 (최근 20건)
+#   bash scripts/deploy-image.sh --current                    # 지금 떠 있는 컨테이너의 이미지
 #
-# 롤백: --list 로 직전 정상 배포의 SHA 를 확인한 뒤 그 SHA 로 실행한다.
+# 롤백: --list 로 직전 정상 배포의 SHA 를 확인한 뒤 --rollback 으로 실행한다.
 #
 # 주의:
-# - 이미지만 되돌린다. DB 마이그레이션은 되돌리지 않는다. 백엔드 컨테이너는 시작할 때 migrate deploy 를 하므로
-#   되돌린 이미지보다 DB 스키마가 앞서 있을 수 있다. 컬럼 삭제처럼 이전 코드와 맞지 않는 마이그레이션
-#   (TODO.md H-8) 이후 시점으로는 되돌리기 전에 스키마 호환을 먼저 확인한다.
+# - 마이그레이션(docker compose run --rm migrate)이 실패하면 컨테이너를 바꾸지 않고 멈춘다. 서버는 이전 이미지로 계속 돈다.
+# - 롤백은 이미지만 되돌리고 DB 마이그레이션은 되돌리지 않는다. 되돌린 코드보다 DB 스키마가 앞서 있게 되므로
+#   컬럼 삭제처럼 이전 코드와 맞지 않는 마이그레이션(TODO.md H-8) 이후 시점으로는 스키마 호환을 먼저 확인한다.
 # - SHA 태그를 붙이기 전(latest 만 있던 때)의 이미지로는 되돌릴 수 없다.
 
 set -euo pipefail
@@ -24,7 +25,7 @@ HISTORY_FILE="${HISTORY_FILE:-$APP_DIR/deploy-history.log}"
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
 usage() {
-  echo "사용법: bash scripts/deploy-image.sh <커밋 SHA 40자> | --list | --current" >&2
+  echo "사용법: bash scripts/deploy-image.sh <커밋 SHA 40자> | --rollback <커밋 SHA 40자> | --list | --current" >&2
 }
 
 cd "$APP_DIR"
@@ -48,7 +49,13 @@ case "${1:-}" in
     ;;
 esac
 
-TAG="$1"
+MODE="deploy"
+if [ "$1" = "--rollback" ]; then
+  MODE="rollback"
+  shift
+fi
+
+TAG="${1:-}"
 if ! [[ "$TAG" =~ ^[0-9a-f]{40}$ ]]; then
   log "ERROR: 커밋 SHA 40자(소문자 16진수)를 넣으세요: $TAG"
   usage
@@ -60,14 +67,22 @@ export IMAGE_TAG="$TAG"
 
 PREVIOUS="$(docker compose ps --format '{{.Image}}' backend 2>/dev/null || true)"
 
-log "이미지 받기: $TAG"
+log "이미지 받기 ($MODE): $TAG"
 # 태그가 Docker Hub 에 없으면 여기서 실패하고, 떠 있는 컨테이너는 그대로 남는다
 docker compose pull
+
+if [ "$MODE" = "deploy" ]; then
+  log "마이그레이션 (migrate deploy)"
+  # 실패하면 set -e 로 여기서 멈춘다 → 서버 컨테이너는 바뀌지 않는다
+  docker compose run --rm migrate
+else
+  log "롤백: 마이그레이션은 실행하지 않습니다 (DB 스키마는 그대로)"
+fi
 
 log "컨테이너 교체"
 docker compose up -d --remove-orphans
 
-echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') $TAG (이전 backend 이미지: ${PREVIOUS:-없음})" >> "$HISTORY_FILE"
+echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') $MODE $TAG (이전 backend 이미지: ${PREVIOUS:-없음})" >> "$HISTORY_FILE"
 
 # 태그 없는 이미지만 지운다. SHA 태그 이미지는 남으므로 디스크가 차면 오래된 태그를 직접 지운다
 docker image prune -f
