@@ -1,14 +1,12 @@
-import { NavLink } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { useMe } from "../../hooks/useMe";
+import { logout } from "../../api/auth";
+import BrandLogo from "../common/BrandLogo";
+import Icon from "../common/Icon";
+import { ADMIN_NAV_GROUP, NAV_GROUPS } from "./navItems";
 import styles from "./Sidebar.module.css";
-
-const NAV_ITEMS = [
-  { to: "/app/dashboard", label: "대시보드", icon: "🏠" },
-  { to: "/app/studies", label: "학습 기록", icon: "📚" },
-  { to: "/app/projects", label: "프로젝트", icon: "🗂️" },
-  { to: "/app/applications", label: "지원 현황", icon: "📈" },
-  { to: "/app/ai", label: "AI 도우미", icon: "✨" },
-  { to: "/app/resumes", label: "이력서", icon: "📄" },
-];
 
 type SidebarProps = {
   isOpen: boolean;
@@ -16,28 +14,109 @@ type SidebarProps = {
 };
 
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
+  const { data } = useMe();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+
+  const name = data?.data?.name?.trim();
+  const email = data?.data?.email;
+  const navGroups = data?.data?.role === "ADMIN" ? [...NAV_GROUPS, ADMIN_NAV_GROUP] : NAV_GROUPS;
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch {
+      // 서버 오류여도 화면에서는 로그아웃을 진행한다 (쿠키가 남으면 다음 요청에서 다시 확인됨)
+    }
+    // 이전 사용자 데이터·세션 결과가 남으면 로그인 화면 가드가 대시보드로 되돌려 보낸다
+    queryClient.clear();
+    navigate("/login", { replace: true });
+  };
+
+  // 모바일 서랍: 열리면 닫기 버튼으로 포커스, Esc 로 닫기
+  useEffect(() => {
+    if (!isOpen) return;
+    closeBtnRef.current?.focus();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   return (
     <>
-      {isOpen && <div className={styles.backdrop} onClick={onClose} />}
-      <nav className={`${styles.sidebar} ${isOpen ? styles.open : ""}`}>
-        <span className={styles.logo}>
-          <span className={styles.logoIcon}>✦</span>
-          CareerHub
-        </span>
-        {NAV_ITEMS.map(({ to, label, icon }) => (
-          <NavLink
-            key={to}
-            to={to}
+      {isOpen && <div className={styles.backdrop} onClick={onClose} aria-hidden="true" />}
+      <aside
+        id="app-sidebar"
+        className={`${styles.sidebar} ${isOpen ? styles.open : ""}`}
+        aria-label="주 메뉴"
+      >
+        <div className={styles.top}>
+          <BrandLogo size="md" />
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className={styles.closeBtn}
             onClick={onClose}
-            className={({ isActive }) =>
-              `${styles.link} ${isActive ? styles.active : ""}`
-            }
+            aria-label="메뉴 닫기"
           >
-            <span className={styles.linkIcon} aria-hidden="true">{icon}</span>
-            {label}
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+
+        <nav className={styles.nav}>
+          {navGroups.map((group) => (
+            <div key={group.label} className={styles.group}>
+              <p className={styles.groupLabel}>{group.label}</p>
+              <ul className={styles.list}>
+                {group.items.map(({ to, label, icon }) => (
+                  <li key={to}>
+                    <NavLink
+                      to={to}
+                      onClick={onClose}
+                      className={({ isActive }) =>
+                        `${styles.link} ${isActive ? styles.active : ""}`
+                      }
+                    >
+                      <Icon name={icon} size={18} className={styles.linkIcon} />
+                      {label}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        <div className={styles.account}>
+          <NavLink
+            to="/app/profile"
+            onClick={onClose}
+            className={({ isActive }) => `${styles.accountLink} ${isActive ? styles.accountActive : ""}`}
+            aria-label="내 프로필"
+            title="내 프로필"
+          >
+            <span className={styles.avatar} aria-hidden="true">
+              {name?.charAt(0) ?? "?"}
+            </span>
+            <div className={styles.accountText}>
+              <span className={styles.accountName}>{name}</span>
+              {email && <span className={styles.accountEmail}>{email}</span>}
+            </div>
           </NavLink>
-        ))}
-      </nav>
+          <button
+            type="button"
+            className={styles.logoutBtn}
+            onClick={handleLogout}
+            aria-label="로그아웃"
+            title="로그아웃"
+          >
+            <Icon name="logout" size={18} />
+          </button>
+        </div>
+      </aside>
     </>
   );
 }

@@ -1,48 +1,142 @@
 .header {
   position: sticky;
   top: 0;
-  z-index: 20;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--border);
+  z-index: var(--z-sidebar);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
 }
 
 .inner {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 16px 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-4);
+  max-width: 1200px;
+  height: 64px;
+  margin: 0 auto;
+  padding: 0 var(--space-6);
 }
 
-.logo {
+.nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.navLink {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-h);
+  height: var(--control-height-md);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) ease;
 }
 
-.logoIcon {
-  color: var(--accent);
-  font-size: 18px;
+.navLink:hover,
+.navLink:focus-visible {
+  background: var(--color-surface-muted);
+  color: var(--color-text-strong);
 }
 
 .actions {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: var(--space-2);
 }
 
 .loginLink {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-height-md);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
   text-decoration: none;
+  transition: background-color var(--duration-fast) ease;
 }
 
 .loginLink:hover {
-  color: var(--text-h);
+  background: var(--color-surface-muted);
+  color: var(--color-text-strong);
+}
+
+/* 모바일 메뉴 버튼: 데스크톱에서는 숨긴다 */
+.menuBtn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text-strong);
+  cursor: pointer;
+}
+
+.menuBtn:hover {
+  background: var(--color-surface-muted);
+}
+
+.mobileNav {
+  display: none;
+}
+
+/* 1024px 이하: 가로 메뉴 대신 메뉴 버튼과 펼침 메뉴 */
+@media (max-width: 1024px) {
+  .nav {
+    display: none;
+  }
+
+  .menuBtn {
+    display: inline-flex;
+  }
+
+  .mobileNav {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-6) var(--space-4);
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+}
+
+@media (max-width: 768px) {
+  .inner {
+    height: 56px;
+    padding: 0 var(--space-4);
+  }
+
+  .loginLink {
+    display: none;
+  }
+
+  .mobileNav {
+    padding: var(--space-3) var(--space-4) var(--space-4);
+  }
+
+  .mobileNavLink {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-md);
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+    color: var(--color-text-strong);
+    text-decoration: none;
+  }
+
+  .mobileNavLink:hover,
+  .mobileNavLink:focus-visible {
+    background: var(--color-surface-muted);
+  }
 }

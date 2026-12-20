@@ -1,28 +1,25 @@
 graph TB
-    subgraph FE["Frontend"]
-        React["React 19 + TypeScript\nVite · React Query · Axios"]
+    Browser["Browser"]
+
+    subgraph EC2["AWS EC2 (docker compose)"]
+        Nginx["frontend 컨테이너: Nginx\nReact 19 빌드 · SSL 종료 · /api 프록시"]
+        Express["backend 컨테이너: Express 5 + TypeScript\nhttpOnly 쿠키 JWT · Zod · Swagger · Prisma"]
     end
 
-    subgraph BE["Backend"]
-        Express["Express 5 + TypeScript\nJWT · Zod · Swagger"]
-        Prisma["Prisma ORM"]
-    end
-
-    subgraph DB["Database"]
-        PG["PostgreSQL"]
-    end
-
-    subgraph AWS["AWS"]
-        EC2["EC2\nAPI Server"]
-        RDS["RDS\nPostgreSQL"]
-        S3["S3\nStatic Files"]
-    end
+    RDS["AWS RDS\nPostgreSQL"]
+    S3["AWS S3\n이력서 (서명 URL)"]
+    Groq["Groq\nLlama 3.3 70B"]
+    Mail["Resend · Solapi\n메일 · SMS"]
 
     subgraph CICD["CI/CD"]
-        GH["GitHub Actions"]
-        Docker["Docker"]
+        GH["GitHub Actions\nCI: PR → dev/main · 배포: push → main"]
+        Hub["Docker Hub"]
     end
 
-    React -->|"REST API · Bearer JWT"| Express
-    Express --> Prisma --> PG
-    GH --> Docker --> EC2
+    Browser -->|HTTPS| Nginx
+    Nginx -->|"/api/*"| Express
+    Express --> RDS
+    Express --> S3
+    Express --> Groq
+    Express --> Mail
+    GH --> Hub --> EC2

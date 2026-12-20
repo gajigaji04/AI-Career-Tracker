@@ -1,0 +1,105 @@
+.page {
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.title {
+  margin: 0 0 0 var(--space-2);
+  font-size: var(--text-xl);
+}
+
+.legendRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.legendDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+}
+
+.study {
+  background: var(--color-info);
+}
+
+.applied {
+  background: var(--color-primary);
+}
+
+.deadline {
+  background: var(--color-danger);
+}
+
+.interview {
+  background: var(--color-warning);
+}
+
+.totals {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.totals strong {
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-strong);
+}
+
+.body {
+  transition: opacity var(--duration-base) ease;
+}
+
+/* 다른 기간을 불러오는 동안 이전 기간 결과를 흐리게 보여 준다 */
+.stale {
+  opacity: 0.6;
+}
+
+.emptyNote {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .title {
+    margin-left: var(--space-1);
+    font-size: var(--text-lg);
+  }
+}

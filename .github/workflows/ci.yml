@@ -1,13 +1,20 @@
 name: CI
 
 on:
+  # 작업 PR 은 모두 dev 대상이므로 dev 도 포함. dev 머지 후에도 한 번 더 확인한다
   pull_request:
-    branches: [main]
+    branches: [main, dev]
+  push:
+    branches: [dev]
   workflow_dispatch:
+  # main 배포(deploy.yml)가 같은 커밋으로 이 워크플로를 먼저 호출한다 (배포 게이트)
+  workflow_call:
 
+# github.workflow 는 호출된 경우 호출한 워크플로 이름(Deploy)이 되므로 단독 실행과 그룹이 겹치지 않는다.
+# main(배포 게이트)에서는 진행 중인 검사를 취소하지 않는다
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -33,11 +40,13 @@ jobs:
       - name: Audit
         run: npm audit --omit=dev --audit-level=high
 
+      # 백엔드는 ESLint 를 쓰지 않는다 (린터 추가는 패키지 추가라 별도 승인). 타입 검사가 정적 검사 단계
       - name: Typecheck
         run: npx tsc --noEmit
 
+      # 테스트 + 커버리지 기준 검사 (src/services/** 80% 미만이면 실패)
       - name: Test
-        run: npx vitest run
+        run: npm run test:coverage
 
   frontend:
     runs-on: ubuntu-latest
@@ -59,11 +68,79 @@ jobs:
       - name: Audit
         run: npm audit --omit=dev --audit-level=high
 
+      # tsconfig.app·node 모두 noEmit 이라 검사만 한다. Build 의 tsc -b 는 같은 buildinfo 를 재사용
+      - name: Typecheck
+        run: npx tsc -b
+
       - name: Lint
         run: npm run lint
 
+      # 테스트 + 커버리지 기준 검사 (src/api/**·src/hooks/** 80% 미만이면 실패)
       - name: Test
-        run: npm test
+        run: npm run test:coverage
 
       - name: Build
         run: npm run build
+
+  # 핵심 흐름 E2E (Playwright, e2e/). 테스트용 PostgreSQL 서비스 + 가짜 Groq 서버로 실행한다.
+  # 운영 DB·외부 API 를 쓰지 않는다. main 배포 때도 호출되므로 배포 게이트에 포함된다
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: careerhub
+          POSTGRES_PASSWORD: careerhub
+          POSTGRES_DB: careerhub_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U careerhub -d careerhub_e2e"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgresql://careerhub:careerhub@localhost:5432/careerhub_e2e?schema=public
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            e2e/package-lock.json
+
+      - name: Install
+        run: |
+          npm ci --prefix backend
+          npm ci --prefix frontend
+          npm ci --prefix e2e
+
+      - name: Migrate test DB
+        working-directory: backend
+        run: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ env.E2E_DATABASE_URL }}
+
+      - name: Install browser
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E
+        working-directory: e2e
+        run: npm test
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7

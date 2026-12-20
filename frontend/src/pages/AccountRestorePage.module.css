@@ -1,0 +1,35 @@
+/* 탈퇴 유예 계정 복구 확인 화면. 카드·폼·버튼은 LoginPage.module.css, 요약 상자는 소셜 가입 화면과 같은 모양 */
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  font-size: var(--text-sm);
+}
+
+.summary div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.summary dt {
+  color: var(--color-text-muted);
+}
+
+.summary dd {
+  margin: 0;
+  font-weight: var(--weight-semibold);
+  word-break: break-all;
+  color: var(--color-text-strong);
+}
+
+.description {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--color-text-muted);
+}

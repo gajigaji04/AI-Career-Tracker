@@ -1,3 +1,4 @@
+import { decodeCursor } from "../services/pagination";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("../prisma/prisma", () => ({
@@ -31,7 +32,9 @@ import {
   getResumes,
   deleteResume,
   hasValidSignature,
+  removeResumeFiles,
 } from "../services/resume.service";
+import { logger } from "../config/logger";
 
 const versionConflict = () =>
   new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
@@ -228,18 +231,19 @@ describe("ResumeService", () => {
 
   // ── getResumes() ───────────────────────────────────────────────────────────
   describe("getResumes()", () => {
-    it("해당 유저의 이력서 목록을, fileUrl을 서명된 URL로 바꿔서 반환해야 한다", async () => {
+    it("이력서 목록을 version 내림차순 → id 순으로 조회하고, fileUrl 을 서명된 URL 로 바꿔서 반환해야 한다", async () => {
       mockResume.findMany.mockResolvedValue([fakeResume] as never);
       mockGetSignedUrl.mockResolvedValue("https://signed.example.com/resume.pdf?sig=abc" as never);
 
       const result = await getResumes(USER_ID);
 
-      expect(result).toEqual([
-        { ...fakeResume, fileUrl: "https://signed.example.com/resume.pdf?sig=abc" },
-      ]);
+      expect(result).toEqual({
+        items: [{ ...fakeResume, fileUrl: "https://signed.example.com/resume.pdf?sig=abc" }],
+        nextCursor: null,
+      });
       expect(mockResume.findMany).toHaveBeenCalledWith({
-        where: { userId: USER_ID },
-        orderBy: { version: "desc" },
+        where: { userId: USER_ID, AND: [] },
+        orderBy: [{ version: "desc" }, { id: "desc" }],
       });
 
       // 5분짜리 서명 URL을 원본 S3 key로 발급하는지 확인
@@ -255,12 +259,41 @@ describe("ResumeService", () => {
       );
     });
 
-    it("이력서가 없으면 빈 배열을 반환해야 한다", async () => {
+    it("limit 보다 한 개 더 있으면 limit 개만 주고, 그 항목에만 서명 URL 을 만든다", async () => {
+      const newer = { ...fakeResume, id: "resume-v2", version: 2 };
+      const older = { ...fakeResume, id: "resume-v1", version: 1 };
+      mockResume.findMany.mockResolvedValue([newer, older] as never);
+      mockGetSignedUrl.mockResolvedValue("https://signed.example.com/resume.pdf?sig=abc" as never);
+
+      const result = await getResumes(USER_ID, { limit: 1 });
+
+      expect(mockResume.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 2 }));
+      expect(result.items).toEqual([{ ...newer, fileUrl: "https://signed.example.com/resume.pdf?sig=abc" }]);
+      expect(mockGetSignedUrl).toHaveBeenCalledTimes(1);
+      expect(decodeCursor(result.nextCursor!, "number")).toEqual({ value: 2, id: "resume-v2" });
+    });
+
+    it("cursor(version) 가 있으면 그보다 낮은 version, 같은 version 이면 id 가 작은 행만 조회한다", async () => {
+      mockResume.findMany.mockResolvedValue([] as never);
+
+      await getResumes(USER_ID, { limit: 5, cursor: { value: 2, id: "resume-v2" } });
+
+      expect(mockResume.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: USER_ID,
+          AND: [{ OR: [{ version: { lt: 2 } }, { version: 2, id: { lt: "resume-v2" } }] }],
+        },
+        orderBy: [{ version: "desc" }, { id: "desc" }],
+        take: 6,
+      });
+    });
+
+    it("이력서가 없으면 빈 목록과 nextCursor null 을 반환해야 한다", async () => {
       mockResume.findMany.mockResolvedValue([] as never);
 
       const result = await getResumes(USER_ID);
 
-      expect(result).toEqual([]);
+      expect(result).toEqual({ items: [], nextCursor: null });
       expect(mockGetSignedUrl).not.toHaveBeenCalled();
     });
   });
@@ -298,5 +331,70 @@ describe("ResumeService", () => {
       expect(mockS3Send).not.toHaveBeenCalled();
       expect(mockResume.delete).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("removeResumeFiles() — 회원 탈퇴 뒤 파일 정리", () => {
+  const url = (name: string) => `https://${BUCKET}.s3.ap-northeast-2.amazonaws.com/resumes/${USER_ID}/${name}`;
+  const deleteRequest = (call: number) =>
+    (mockS3Send.mock.calls[call]![0] as unknown as { input: { Bucket: string; Delete: { Objects: { Key: string }[] } } })
+      .input;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(logger, "error").mockImplementation(() => undefined as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("이력서가 없으면 S3 를 호출하지 않는다", async () => {
+    expect(await removeResumeFiles([])).toEqual([]);
+    expect(mockS3Send).not.toHaveBeenCalled();
+  });
+
+  it("URL 에서 key 를 뽑아 한 번에 지운다", async () => {
+    mockS3Send.mockResolvedValue({} as never);
+
+    const failed = await removeResumeFiles([url("1-a.pdf"), url("2-b.docx")]);
+
+    expect(failed).toEqual([]);
+    expect(deleteRequest(0)).toMatchObject({
+      Bucket: BUCKET,
+      Delete: { Objects: [{ Key: `resumes/${USER_ID}/1-a.pdf` }, { Key: `resumes/${USER_ID}/2-b.docx` }] },
+    });
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it("1,000개를 넘으면 나눠서 지운다", async () => {
+    mockS3Send.mockResolvedValue({} as never);
+
+    await removeResumeFiles(Array.from({ length: 1001 }, (_, i) => url(`${i}.pdf`)));
+
+    expect(mockS3Send).toHaveBeenCalledTimes(2);
+    expect(deleteRequest(0).Delete.Objects).toHaveLength(1000);
+    expect(deleteRequest(1).Delete.Objects).toHaveLength(1);
+  });
+
+  it("요청이 실패해도 던지지 않고, 지우지 못한 key 를 로그로 남기고 돌려준다", async () => {
+    mockS3Send.mockRejectedValue(new Error("s3 down") as never);
+
+    const failed = await removeResumeFiles([url("1-a.pdf")]);
+
+    expect(failed).toEqual([`resumes/${USER_ID}/1-a.pdf`]);
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ keys: [`resumes/${USER_ID}/1-a.pdf`] }),
+      "resume file cleanup failed after account deletion",
+    );
+  });
+
+  it("객체별 실패(Errors)도 로그로 남기고 돌려준다", async () => {
+    mockS3Send.mockResolvedValue({ Errors: [{ Key: `resumes/${USER_ID}/2-b.docx`, Code: "AccessDenied" }] } as never);
+
+    const failed = await removeResumeFiles([url("1-a.pdf"), url("2-b.docx")]);
+
+    expect(failed).toEqual([`resumes/${USER_ID}/2-b.docx`]);
+    expect(logger.error).toHaveBeenCalledTimes(1);
   });
 });

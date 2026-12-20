@@ -3,6 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import Input from "../common/Input";
 import Button from "../common/Button";
+import type { CreateProjectInput } from "../../api/project";
 import styles from "./ProjectForm.module.css";
 
 const urlField = z
@@ -27,7 +28,7 @@ type ProjectFormData = {
 };
 
 type ProjectFormProps = {
-  onSubmit: (data: ProjectFormData) => void;
+  onSubmit: (data: CreateProjectInput) => void;
   onCancel?: () => void;
   initialData?: ProjectFormData;
 };
@@ -48,13 +49,16 @@ export default function ProjectForm({ onSubmit, onCancel, initialData }: Project
     },
   });
 
+  // 비운 URL: 새로 추가할 때는 보내지 않고, 수정할 때는 null 로 보내 기존 값을 지운다
+  const emptyUrl = initialData ? null : undefined;
+
   const submit = (values: ProjectFormValues) => {
     onSubmit({
       title: values.title,
       description: values.description,
       techStack: values.techStack,
-      githubUrl: values.githubUrl || undefined,
-      deployUrl: values.deployUrl || undefined,
+      githubUrl: values.githubUrl || emptyUrl,
+      deployUrl: values.deployUrl || emptyUrl,
     });
   };
 

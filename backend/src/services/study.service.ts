@@ -1,6 +1,11 @@
 import { prisma } from "../prisma/prisma";
 import { AppError } from "../errors/AppError";
 import type { Prisma } from "@prisma/client";
+import { takeFor, toPage } from "./pagination";
+import { containsInsensitive } from "../validations/listQuery";
+import type { StudyListQuery } from "../validations/study.validation";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface CreateStudyDto {
   title: string;
@@ -23,15 +28,38 @@ export const createStudy = async (userId: string, data: CreateStudyDto) => {
   });
 };
 
-export const getStudies = async (userId: string) => {
-  return prisma.study.findMany({
-    where: {
-      userId,
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
+/**
+ * 학습 기록 목록: 학습 날짜 최신순 → id 순. 검색(제목·내용·카테고리, 대소문자 무시)·기간 필터·cursor 페이지네이션.
+ * limit 이 없으면 조건에 맞는 전체를 돌려준다.
+ */
+export const getStudies = async (userId: string, query: StudyListQuery = {}) => {
+  const conditions: Prisma.StudyWhereInput[] = [];
+
+  if (query.q) {
+    const contains = containsInsensitive(query.q);
+    conditions.push({ OR: [{ title: contains }, { content: contains }, { category: contains }] });
+  }
+
+  // 학습 날짜는 날짜만 저장(UTC 0시)하므로 끝 날짜는 다음 날 0시 미만으로 포함시킨다
+  if (query.from || query.to) {
+    const studyDate: Prisma.DateTimeFilter = {};
+    if (query.from) studyDate.gte = new Date(query.from);
+    if (query.to) studyDate.lt = new Date(Date.parse(query.to) + DAY_MS);
+    conditions.push({ studyDate });
+  }
+
+  if (query.cursor) {
+    const { value, id } = query.cursor;
+    conditions.push({ OR: [{ studyDate: { lt: value } }, { studyDate: value, id: { lt: id } }] });
+  }
+
+  const rows = await prisma.study.findMany({
+    where: { userId, AND: conditions },
+    orderBy: [{ studyDate: "desc" }, { id: "desc" }],
+    ...takeFor(query.limit),
   });
+
+  return toPage(rows, query.limit, (row) => row.studyDate);
 };
 
 export const getStudyById = async (id: string, userId: string) => {

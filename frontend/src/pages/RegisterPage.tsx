@@ -5,55 +5,18 @@ import { z } from "zod";
 import { Link, useNavigate } from "react-router-dom";
 
 import { register as registerUser } from "../api/auth";
+import { getErrorMessage } from "../api/queryClient";
 import type { ExperienceLevel } from "../types/auth";
+import { EXPERIENCE_LEVELS, JOB_TITLE_OPTIONS, PROFILE_STACK_MAX, YEARS_INPUT_LEVELS } from "../constants/profile";
 import AuthLayout from "../components/layouts/AuthLayout";
+import Button from "../components/common/Button";
+import Icon from "../components/common/Icon";
+import Input from "../components/common/Input";
+import PasswordInput from "../components/common/PasswordInput";
 import SearchableCombobox from "../components/common/SearchableCombobox";
+import Select from "../components/common/Select";
+import StackPicker from "../components/common/StackPicker";
 import styles from "./RegisterPage.module.css";
-
-const EXPERIENCE_LEVELS: { value: ExperienceLevel; label: string }[] = [
-  { value: "STUDENT", label: "학생" },
-  { value: "JOB_SEEKER", label: "취준생" },
-  { value: "NEW_DEVELOPER", label: "신입 개발자" },
-  { value: "JUNIOR_DEVELOPER", label: "주니어 개발자" },
-  { value: "EXPERIENCED_DEVELOPER", label: "경력 개발자" },
-];
-
-const YEARS_INPUT_LEVELS: ExperienceLevel[] = ["JUNIOR_DEVELOPER", "EXPERIENCED_DEVELOPER"];
-
-const JOB_TITLE_OPTIONS = [
-  "프론트엔드 개발자",
-  "백엔드 개발자",
-  "풀스택 개발자",
-  "모바일 개발자 (iOS)",
-  "모바일 개발자 (Android)",
-  "데이터 엔지니어",
-  "데이터 사이언티스트",
-  "머신러닝/AI 엔지니어",
-  "DevOps 엔지니어",
-  "인프라/시스템 엔지니어",
-  "QA 엔지니어",
-  "보안 엔지니어",
-  "게임 개발자",
-  "임베디드 개발자",
-  "프로덕트 매니저",
-  "UI/UX 디자이너",
-];
-
-const STACK_OPTIONS = [
-  // Frontend
-  "React", "Vue", "Angular", "Svelte", "Next.js", "Nuxt.js", "TypeScript", "JavaScript",
-  // Backend
-  "Node.js", "Express", "NestJS", "Spring", "Spring Boot", "Django", "FastAPI", "Flask",
-  "Ruby on Rails", "Laravel", "ASP.NET",
-  // Languages
-  "Java", "Python", "Go", "Rust", "Kotlin", "Swift", "C++", "C#", "PHP", "Ruby",
-  // Database
-  "MySQL", "PostgreSQL", "MongoDB", "Redis", "Elasticsearch",
-  // DevOps/Infra
-  "Docker", "Kubernetes", "AWS", "GCP", "Azure", "Terraform", "GitHub Actions", "Jenkins",
-  // Mobile
-  "React Native", "Flutter", "Android", "iOS",
-];
 
 const registerSchema = z
   .object({
@@ -70,7 +33,9 @@ const registerSchema = z
     jobTitle: z.string().optional(),
     experienceLevel: z.string().optional(),
     yearsOfExperience: z.string().optional(),
-    interestedStack: z.array(z.string()).optional(),
+    interestedStack: z.array(z.string()).max(PROFILE_STACK_MAX).optional(),
+    agreeTerms: z.boolean().refine((value) => value, "이용약관에 동의해주세요."),
+    agreePrivacy: z.boolean().refine((value) => value, "개인정보처리방침에 동의해주세요."),
   })
   .refine((data) => data.password === data.passwordConfirm, {
     message: "비밀번호가 일치하지 않습니다.",
@@ -101,38 +66,31 @@ const getPasswordStrength = (password: string): PasswordStrength => {
   return { score: 3, label: "강함" };
 };
 
+/** 화면 안내용. 필수 규칙은 registerSchema(8자 이상)이고 나머지는 권장 */
+const PASSWORD_GUIDES: { label: string; test: (pw: string) => boolean; required?: boolean }[] = [
+  { label: "8자 이상", test: (pw) => pw.length >= 8, required: true },
+  { label: "영문 포함", test: (pw) => /[a-zA-Z]/.test(pw) },
+  { label: "숫자 포함", test: (pw) => /[0-9]/.test(pw) },
+];
+
 export default function RegisterPage() {
   const navigate = useNavigate();
   const [submitError, setSubmitError] = useState("");
-  const [stackFilter, setStackFilter] = useState("");
 
   const {
     register,
     handleSubmit,
     control,
     watch,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { interestedStack: [] },
+    defaultValues: { interestedStack: [], agreeTerms: false, agreePrivacy: false },
   });
 
-  const selectedStack = watch("interestedStack") ?? [];
   const password = watch("password") ?? "";
   const experienceLevel = watch("experienceLevel");
   const strength = getPasswordStrength(password);
-
-  const visibleStackOptions = stackFilter
-    ? STACK_OPTIONS.filter((s) => s.toLowerCase().includes(stackFilter.toLowerCase()))
-    : STACK_OPTIONS;
-
-  const toggleStack = (stack: string) => {
-    const next = selectedStack.includes(stack)
-      ? selectedStack.filter((s) => s !== stack)
-      : [...selectedStack, stack];
-    setValue("interestedStack", next);
-  };
 
   const onSubmit = async (values: RegisterFormValues) => {
     setSubmitError("");
@@ -151,15 +109,19 @@ export default function RegisterPage() {
           ? Number(values.yearsOfExperience)
           : undefined,
         interestedStack: values.interestedStack,
+        // 스키마에서 둘 다 true 인지 확인했다
+        agreeTerms: true,
+        agreePrivacy: true,
       });
       navigate("/login", { state: { registered: true } });
-    } catch {
-      setSubmitError("이미 사용 중인 이메일이거나 요청 처리 중 오류가 발생했습니다.");
+    } catch (error) {
+      // 서버 안내(중복 이메일·탈퇴 처리 중인 계정의 복구 안내 등)를 그대로 보여 준다
+      setSubmitError(getErrorMessage(error, "이미 사용 중인 이메일이거나 요청 처리 중 오류가 발생했습니다."));
     }
   };
 
   return (
-    <AuthLayout>
+    <AuthLayout wide>
       <div className={styles.card}>
         <div className={styles.header}>
           <h1 className={styles.title}>회원가입</h1>
@@ -171,32 +133,35 @@ export default function RegisterPage() {
           onSubmit={(e) => void handleSubmit(onSubmit)(e)}
           className={styles.form}
         >
-          <div className={styles.field}>
-            <label className={styles.label}>이메일</label>
-            <input
+          {/* ── 1. 계정 정보 ── */}
+          <fieldset className={styles.section}>
+            <legend className={styles.sectionTitle}>
+              <span className={`${styles.sectionStep} num`}>1</span>
+              계정 정보
+            </legend>
+
+            <Input
+              label="이메일"
               type="email"
+              icon="mail"
+              autoComplete="email"
               placeholder="example@email.com"
-              className={styles.input}
+              error={errors.email?.message}
               {...register("email")}
             />
-            {errors.email && <p className={styles.fieldError}>{errors.email.message}</p>}
-          </div>
 
-          <div className={styles.row}>
             <div className={styles.field}>
-              <label className={styles.label}>비밀번호</label>
-              <input
-                type="password"
+              <PasswordInput
+                label="비밀번호"
+                icon="lock"
+                autoComplete="new-password"
                 placeholder="8자 이상"
-                className={styles.input}
+                error={errors.password?.message}
                 {...register("password")}
               />
-              {errors.password && (
-                <p className={styles.fieldError}>{errors.password.message}</p>
-              )}
               {password && (
                 <div className={styles.strengthMeter}>
-                  <div className={styles.strengthBars}>
+                  <div className={styles.strengthBars} aria-hidden="true">
                     {[1, 2, 3].map((level) => (
                       <span
                         key={level}
@@ -206,162 +171,201 @@ export default function RegisterPage() {
                       />
                     ))}
                   </div>
-                  <span className={styles.strengthLabel}>{strength.label}</span>
+                  <span className={styles.strengthLabel}>보안 강도 {strength.label}</span>
                 </div>
               )}
+              <ul className={styles.guides} aria-label="비밀번호 안내">
+                {PASSWORD_GUIDES.map((guide) => {
+                  const met = guide.test(password);
+                  return (
+                    <li key={guide.label} className={`${styles.guide} ${met ? styles.guideMet : ""}`}>
+                      <Icon name={met ? "checkCircle" : "info"} size={14} />
+                      {guide.label}
+                      {!guide.required && <span className={styles.guideOptional}>(권장)</span>}
+                      <span className="sr-only">{met ? " 충족" : " 미충족"}</span>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
 
-            <div className={styles.field}>
-              <label className={styles.label}>비밀번호 확인</label>
-              <input
-                type="password"
-                placeholder="비밀번호 재입력"
-                className={styles.input}
-                {...register("passwordConfirm")}
-              />
-              {errors.passwordConfirm && (
-                <p className={styles.fieldError}>{errors.passwordConfirm.message}</p>
-              )}
-            </div>
-          </div>
-          <p className={styles.passwordHint}>영문/숫자 포함 8자 이상을 권장합니다.</p>
+            <PasswordInput
+              label="비밀번호 확인"
+              icon="lock"
+              autoComplete="new-password"
+              placeholder="비밀번호 재입력"
+              error={errors.passwordConfirm?.message}
+              {...register("passwordConfirm")}
+            />
+          </fieldset>
 
-          <div className={styles.row}>
-            <div className={styles.field}>
-              <label className={styles.label}>이름</label>
-              <input
-                type="text"
+          {/* ── 2. 기본 정보 ── */}
+          <fieldset className={styles.section}>
+            <legend className={styles.sectionTitle}>
+              <span className={`${styles.sectionStep} num`}>2</span>
+              기본 정보
+            </legend>
+
+            <div className={styles.row}>
+              <Input
+                label="이름"
+                autoComplete="name"
                 placeholder="홍길동"
-                className={styles.input}
+                error={errors.name?.message}
                 {...register("name")}
               />
-              {errors.name && <p className={styles.fieldError}>{errors.name.message}</p>}
-            </div>
-
-            <div className={styles.field}>
-              <label className={styles.label}>닉네임</label>
-              <input
-                type="text"
+              <Input
+                label="닉네임"
+                autoComplete="nickname"
                 placeholder="다른 사용자에게 보일 이름"
-                className={styles.input}
+                error={errors.nickname?.message}
                 {...register("nickname")}
               />
-              {errors.nickname && (
-                <p className={styles.fieldError}>{errors.nickname.message}</p>
-              )}
             </div>
-          </div>
 
-          <div className={styles.field}>
-            <label className={styles.label}>휴대폰 번호 (선택)</label>
-            <input
+            <Input
+              label="휴대폰 번호"
+              labelHint="선택"
               type="tel"
+              icon="phone"
+              autoComplete="tel"
+              inputMode="numeric"
               placeholder="01012345678"
-              className={styles.input}
+              error={errors.phone?.message}
+              hint="등록해두면 이메일(아이디)을 잊었을 때 문자 인증으로 찾을 수 있습니다."
               {...register("phone")}
             />
-            {errors.phone && <p className={styles.fieldError}>{errors.phone.message}</p>}
-            <p className={styles.passwordHint}>
-              등록해두면 이메일(아이디)을 잊었을 때 문자로 인증 후 찾을 수 있습니다.
-            </p>
-          </div>
+          </fieldset>
 
-          <div className={styles.divider}>
-            <span>선택 정보</span>
-          </div>
+          {/* ── 3. 커리어 정보 (선택) ── */}
+          <fieldset className={styles.section}>
+            <legend className={styles.sectionTitle}>
+              <span className={`${styles.sectionStep} num`}>3</span>
+              커리어 정보
+              <span className={styles.sectionOptional}>선택</span>
+            </legend>
+            <p className={styles.sectionDesc}>지금 건너뛰고 나중에 입력해도 됩니다.</p>
 
-          <div className={styles.field}>
-            <label className={styles.label}>현재/희망 직무</label>
-            <Controller
-              control={control}
-              name="jobTitle"
-              render={({ field }) => (
-                <SearchableCombobox
-                  options={JOB_TITLE_OPTIONS}
-                  value={field.value ?? ""}
-                  onChange={field.onChange}
-                  placeholder="검색하거나 직접 입력하세요"
-                />
-              )}
-            />
-          </div>
-
-          <div className={styles.row}>
             <div className={styles.field}>
-              <label className={styles.label}>경력 수준</label>
+              <label htmlFor="register-job-title" className={styles.label}>
+                현재/희망 직무
+              </label>
               <Controller
                 control={control}
-                name="experienceLevel"
+                name="jobTitle"
                 render={({ field }) => (
-                  <select {...field} className={styles.select}>
-                    <option value="">선택 안 함</option>
-                    {EXPERIENCE_LEVELS.map((level) => (
-                      <option key={level.value} value={level.value}>
-                        {level.label}
-                      </option>
-                    ))}
-                  </select>
+                  <SearchableCombobox
+                    id="register-job-title"
+                    options={JOB_TITLE_OPTIONS}
+                    value={field.value ?? ""}
+                    onChange={field.onChange}
+                    placeholder="검색하거나 직접 입력하세요"
+                  />
                 )}
               />
             </div>
 
-            {YEARS_INPUT_LEVELS.includes(experienceLevel as ExperienceLevel) && (
-              <div className={styles.field}>
-                <label className={styles.label}>경력 연차</label>
-                <input
+            <div className={styles.row}>
+              <Controller
+                control={control}
+                name="experienceLevel"
+                render={({ field }) => (
+                  <Select
+                    {...field}
+                    value={field.value ?? ""}
+                    label="경력 수준"
+                    placeholder="선택 안 함"
+                    options={EXPERIENCE_LEVELS}
+                  />
+                )}
+              />
+
+              {YEARS_INPUT_LEVELS.includes(experienceLevel as ExperienceLevel) && (
+                <Input
+                  label="경력 연차"
                   type="number"
                   min={0}
                   max={60}
                   placeholder="예: 3"
-                  className={styles.input}
                   {...register("yearsOfExperience")}
                 />
-              </div>
-            )}
-          </div>
-
-          <div className={styles.field}>
-            <label className={styles.label}>관심 기술 스택</label>
-            <input
-              type="text"
-              placeholder="기술 스택 검색 (예: react)"
-              className={styles.input}
-              value={stackFilter}
-              onChange={(e) => setStackFilter(e.target.value)}
-            />
-            {selectedStack.length > 0 && (
-              <p className={styles.stackSelectedHint}>
-                선택됨: {selectedStack.join(", ")}
-              </p>
-            )}
-            <div className={styles.chipGroup}>
-              {visibleStackOptions.map((stack) => (
-                <button
-                  key={stack}
-                  type="button"
-                  onClick={() => toggleStack(stack)}
-                  className={`${styles.chip} ${
-                    selectedStack.includes(stack) ? styles.chipActive : ""
-                  }`}
-                >
-                  {stack}
-                </button>
-              ))}
-              {visibleStackOptions.length === 0 && (
-                <span className={styles.noResults}>검색 결과가 없습니다.</span>
               )}
             </div>
-          </div>
 
-          {submitError && <p className={styles.error}>{submitError}</p>}
+            <Controller
+              control={control}
+              name="interestedStack"
+              render={({ field }) => (
+                <StackPicker value={field.value ?? []} onChange={field.onChange} max={PROFILE_STACK_MAX} />
+              )}
+            />
+          </fieldset>
 
-          <button type="submit" className={styles.button} disabled={isSubmitting}>
-            {isSubmitting ? <span className={styles.spinner} /> : "회원가입"}
-          </button>
+          {/* ── 4. 약관 동의 (필수) ── */}
+          <fieldset className={styles.section}>
+            <legend className={styles.sectionTitle}>
+              <span className={`${styles.sectionStep} num`}>4</span>
+              약관 동의
+            </legend>
+
+            <div className={styles.agreements}>
+              <div className={styles.agreement}>
+                <label className={styles.checkRow}>
+                  <input type="checkbox" className={styles.checkbox} {...register("agreeTerms")} />
+                  <span>[필수] 이용약관에 동의합니다</span>
+                </label>
+                <Link to="/terms" target="_blank" rel="noopener noreferrer" className={styles.link}>
+                  보기 <span className="sr-only">(이용약관, 새 창)</span>
+                </Link>
+              </div>
+              {errors.agreeTerms && (
+                <p className={styles.fieldError} role="alert">
+                  {errors.agreeTerms.message}
+                </p>
+              )}
+              <div className={styles.agreement}>
+                <label className={styles.checkRow}>
+                  <input type="checkbox" className={styles.checkbox} {...register("agreePrivacy")} />
+                  <span>[필수] 개인정보처리방침에 동의합니다</span>
+                </label>
+                <Link to="/privacy" target="_blank" rel="noopener noreferrer" className={styles.link}>
+                  보기 <span className="sr-only">(개인정보처리방침, 새 창)</span>
+                </Link>
+              </div>
+              {errors.agreePrivacy && (
+                <p className={styles.fieldError} role="alert">
+                  {errors.agreePrivacy.message}
+                </p>
+              )}
+            </div>
+          </fieldset>
+
+          {submitError && (
+            <p className={styles.error} role="alert">
+              <Icon name="alertCircle" size={16} />
+              {submitError}
+            </p>
+          )}
+
+          <Button type="submit" fullWidth loading={isSubmitting} className={styles.submit}>
+            회원가입
+          </Button>
         </form>
 
         <p className={styles.footer}>
-          이미 계정이 있으신가요? <Link to="/login" className={styles.link}>로그인</Link>
+          이미 계정이 있으신가요?{" "}
+          <Link to="/login" className={styles.link}>
+            로그인
+          </Link>
+        </p>
+        <p className={styles.footer}>
+          <Link to="/terms" className={styles.link}>
+            이용약관
+          </Link>
+          {" · "}
+          <Link to="/privacy" className={styles.link}>
+            개인정보처리방침
+          </Link>
         </p>
       </div>
     </AuthLayout>
