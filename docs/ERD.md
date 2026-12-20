@@ -288,12 +288,13 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 
 ## MockInterviewSession
 
-모의 면접 세션. 질문·답변·피드백은 턴(`MockInterviewTurn`)에 쌓습니다. 사용자·지원 내역 삭제 시 함께 삭제됩니다 (CASCADE).
+모의 면접 세션. 질문·답변·피드백·점수는 턴(`MockInterviewTurn`)에 쌓습니다. 사용자·지원 내역 삭제 시 함께 삭제됩니다 (CASCADE).
 
 | Column | Type | Description |
 | --- | --- | --- |
 | id | String (PK) | 세션 ID |
 | status | Enum | IN_PROGRESS, COMPLETED (마지막 질문에 답하면 COMPLETED) |
+| score | Int? | 종합 점수 0~100. 끝날 때 문항 점수 평균(반올림, null 문항 제외)으로 저장. 진행 중·점수 도입 전 세션은 null |
 | userId | String (FK → User, **ON DELETE CASCADE**) | 소유자 |
 | applicationId | String (FK → Application, **ON DELETE CASCADE**) | 대상 지원 내역 |
 | createdAt / updatedAt | DateTime | 생성·수정 시각 |
@@ -302,7 +303,7 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 
 ## MockInterviewTurn
 
-모의 면접의 질문 한 개와 그 답변·피드백. `answer` 는 답변 전에는 null 이고, 답변 저장 시 한 번만 채웁니다 (`answer IS NULL` 조건으로 잠가 중복 제출을 막음).
+모의 면접의 질문 한 개와 그 답변·피드백·점수. `answer` 는 답변 전에는 null 이고, 답변 저장 시 한 번만 채웁니다 (`answer IS NULL` 조건으로 잠가 중복 제출을 막음).
 
 | Column | Type | Description |
 | --- | --- | --- |
@@ -311,6 +312,7 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 | question | String | 질문 |
 | answer | String? | 지원자 답변 (답변 전 null) |
 | feedback | String? | AI 피드백 |
+| score | Int? | 답변 점수 0~100 (AI 채점, 피드백과 함께 저장). 답변 전·점수 도입 전 답변은 null |
 | createdAt | DateTime | 생성 시각 |
 | sessionId | String (FK → MockInterviewSession, **ON DELETE CASCADE**) | 세션 |
 
