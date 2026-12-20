@@ -112,7 +112,8 @@
 - 예상 면접 질문 생성 (경력 수준에 맞는 난이도)
 - 프로필(희망 직무·경력 수준·관심 기술 스택)과 최근 프로젝트·학습 기록을 반영. 프로필이 비어 있어도 생성 가능
 - 생성 결과는 지원 건마다 누적 저장 (기존 결과를 덮어쓰지 않음, 지원 내역 삭제 시 함께 삭제)
-- 모의 면접 — 지원 내역을 고르면 AI 면접관이 질문하고 답변마다 피드백과 다음 질문 (최대 5문항). 지난 세션 목록에서 진행 중인 면접을 이어서 하거나 끝난 면접을 다시 보기
+- 결과 편집 — AI 원본은 그대로 두고 편집본을 따로 저장. 저장할 때마다 편집 이력이 남아(최근 20개) 이전 버전을 보고 되돌릴 수 있음
+- 모의 면접 — 지원 내역을 고르면 AI 면접관이 질문하고 답변마다 피드백·점수(0~100)와 다음 질문 (최대 5문항, 끝나면 문항 평균 종합 점수). 지난 세션 목록에서 진행 중인 면접을 이어서 하거나 끝난 면접을 다시 보기
 - 기능별 하루 10회 한도 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 화면에 오늘 남은 횟수를 표시하고, 한도를 넘으면 AI 를 호출하지 않고 안내합니다. 호출을 시작한 요청은 실패해도 횟수에 포함됩니다 (서버 중단으로 10분 넘게 끝나지 않은 호출만 제외)
 
 ### 대시보드
@@ -310,6 +311,7 @@ erDiagram
     USER ||--o{ USER_CONSENT : "약관 동의"
     USER ||--o{ OAUTH_ACCOUNT : "소셜 로그인 연결"
     APPLICATION ||--o{ AI_ANALYSIS : "기반"
+    AI_ANALYSIS ||--o{ AI_ANALYSIS_REVISION : "편집 이력"
     APPLICATION ||--o{ APPLICATION_STATUS_HISTORY : "단계 변경 기록"
     APPLICATION ||--o{ INTERVIEW : "면접 일정"
     USER ||--o{ JOB_POSTING : "등록"
@@ -423,6 +425,13 @@ erDiagram
         string applicationId FK
         enum type
         string content
+        string editedContent
+    }
+    AI_ANALYSIS_REVISION {
+        string id PK
+        string analysisId FK
+        string content
+        datetime createdAt
     }
     AI_USAGE {
         string id PK
@@ -452,6 +461,7 @@ erDiagram
 
 - `RESUME` 는 `(userId, version)` 유니크 — 같은 사용자의 이력서 버전 중복 방지
 - `AI_ANALYSIS → APPLICATION` 은 `ON DELETE CASCADE` — 지원 내역 삭제 시 AI 분석도 함께 삭제
+- `AI_ANALYSIS_REVISION → AI_ANALYSIS` 는 `ON DELETE CASCADE` — 편집본을 저장할 때마다 남는 편집 이력(결과당 최근 20건), AI 결과 삭제 시 함께 삭제
 - `APPLICATION_STATUS_HISTORY`·`INTERVIEW → APPLICATION` 도 `ON DELETE CASCADE` — 소유자는 지원 내역의 `userId` 로 확인
 - `APPLICATION → JOB_POSTING` 은 선택 관계 + `ON DELETE SET NULL` — 공고를 지워도 지원 내역은 남고 연결만 해제
 - `JOB_FIT_ANALYSIS → JOB_POSTING` 은 `ON DELETE CASCADE` — 공고 삭제 시 적합도 분석 기록도 함께 삭제
@@ -517,9 +527,11 @@ erDiagram
 | POST | `/ai/cover-letter` | 자기소개서 초안 생성 | ✓ |
 | POST | `/ai/interview-questions` | 예상 면접 질문 생성 | ✓ |
 | GET | `/ai/analyses/:applicationId` | 지원 건별 AI 분석 이력 조회 | ✓ |
+| PATCH / DELETE | `/ai/analyses/:id` | AI 결과 편집본 저장(편집 이력 추가)·편집 취소 / 삭제 | ✓ |
+| GET | `/ai/analyses/:id/revisions` | AI 결과 편집 이력 (`cursor`·`limit`) | ✓ |
 | GET / POST | `/ai/mock-interviews` | 모의 면접 세션 목록(`cursor`·`limit`) / 시작(첫 질문) | ✓ |
-| GET | `/ai/mock-interviews/:id` | 모의 면접 세션 조회 (질문·답변·피드백) | ✓ |
-| POST | `/ai/mock-interviews/:id/answers` | 답변 제출 → 피드백·다음 질문 | ✓ |
+| GET | `/ai/mock-interviews/:id` | 모의 면접 세션 조회 (질문·답변·피드백·점수) | ✓ |
+| POST | `/ai/mock-interviews/:id/answers` | 답변 제출 → 피드백·점수·다음 질문 (마지막 답변이면 종합 점수 저장) | ✓ |
 | GET | `/ai/usage` | 오늘의 AI 기능별 사용량·남은 횟수 (하루 10회, 한국 시간 0시 초기화) | ✓ |
 | GET | `/admin/stats?days=7\|30` | 관리자 집계: 가입자(탈퇴 유예 제외, 유예 수 별도)·AI 사용량·날짜별 AI 실패 (관리자 아니면 403) | ✓ (관리자) |
 | GET | `/health` | 서버 / DB 상태 확인 (모니터링용) | ✗ |
@@ -886,13 +898,13 @@ PW_CHANNEL=chrome npm test   # 시스템 Chrome 사용 (또는 npx playwright in
 
 | 구분 | 테스트 파일 | 케이스 | 대상 |
 | --- | --- | --- | --- |
-| Backend | 34개 | 604개 | 서비스 유닛 테스트(auth·아이디 찾기·약관 동의·데이터 내보내기·study·project·application·resume·ai·aiUsage·mockInterview·reminder·dashboard·sms·calendar·공개 채용 공고·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) + 관측(요청 id·로그의 쿠키·인증 헤더 가림·500 오류 추적 연결 지점) + 관리자 집계(한국 시간 날짜 버킷·403) + 소셜 로그인(제공자 응답 매핑·state 확인·자동 연결·가입 완료·연결 해제·비밀번호 없는 계정), 탈퇴 30일 유예(로그인 시 복구 확인·복구 토큰·삭제 작업 행 잠금 재확인·실패 재시도·타이머) |
-| Frontend | 36개 | 404개 | cursor 목록 화면 (이력서·이력서 분석·AI 생성 기록: 더 보기·중복 제거·마지막 페이지·오류 재시도·빈 목록·전환 시 이전 기록 차단), 공통 `Modal` 포커스 유지·최신 `onClose` 호출, 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시, 모의 면접 화면(시작·답변·피드백·종료·지난 세션 이어하기), 약관 재동의 화면·회원가입 필수 동의·데이터 내보내기, 약관 자리 표시 화면, 관리자 화면(기간 전환·일반 사용자 차단·403·빈 상태)·관리자 메뉴, 소셜 로그인 버튼·실패 안내·소셜 가입 완료 화면·프로필 연결 관리·비밀번호 설정·이메일로 탈퇴 확인, 탈퇴 유예 계정 복구 화면·로그인 후 복구 확인 이동·삭제 예정일 안내, 개인정보처리방침 자리 표시의 현재 운영 방식 목록 |
+| Backend | 34개 | 615개 | 서비스 유닛 테스트(auth·아이디 찾기·약관 동의·데이터 내보내기·study·project·application·resume·ai·aiUsage·AI 결과 편집 이력(행 잠금·같은 내용 건너뜀·20건 유지)·mockInterview(채점·종합 점수·점수 형식 오류)·reminder·dashboard·sms·calendar·공개 채용 공고·cursor 페이지네이션) + rate limiter + **통합 테스트**(supertest 로 실제 라우트 → 인증 → 검증 → 컨트롤러 → 에러 핸들러 체인 검증) + **Swagger 대조 테스트**(마운트된 라우트 전부가 문서에 있는지 확인) + 관측(요청 id·로그의 쿠키·인증 헤더 가림·500 오류 추적 연결 지점) + 관리자 집계(한국 시간 날짜 버킷·403) + 소셜 로그인(제공자 응답 매핑·state 확인·자동 연결·가입 완료·연결 해제·비밀번호 없는 계정), 탈퇴 30일 유예(로그인 시 복구 확인·복구 토큰·삭제 작업 행 잠금 재확인·실패 재시도·타이머) |
+| Frontend | 36개 | 411개 | cursor 목록 화면 (이력서·이력서 분석·AI 생성 기록: 더 보기·중복 제거·마지막 페이지·오류 재시도·빈 목록·전환 시 이전 기록 차단), 공통 `Modal` 포커스 유지·최신 `onClose` 호출, 캘린더(월간·일간·연간, 한국 시간 날짜 경계, 방향키 이동), 날짜 입력 폼, axios 인터셉터(동시 401 시 refresh 1회 공유·갱신 실패 처리), 라우트 가드·로그인 후 복귀, 재시도 정책, API 모듈 전체(메서드·경로·본문), React Query 훅 전체(성공·실패 알림·캐시 갱신), 공통 레이아웃·컴포넌트, 디자인 토큰 규칙, 회원가입·로그인·지원 현황 화면, AI 사용량 표시, AI 결과 편집 이력(목록·현재 편집본 표시·확인 후 되돌리기·오류 재시도), 모의 면접 화면(시작·답변·피드백·점수·종합 점수·종료·지난 세션 이어하기), 약관 재동의 화면·회원가입 필수 동의·데이터 내보내기, 약관 자리 표시 화면, 관리자 화면(기간 전환·일반 사용자 차단·403·빈 상태)·관리자 메뉴, 소셜 로그인 버튼·실패 안내·소셜 가입 완료 화면·프로필 연결 관리·비밀번호 설정·이메일로 탈퇴 확인, 탈퇴 유예 계정 복구 화면·로그인 후 복구 확인 이동·삭제 예정일 안내, 개인정보처리방침 자리 표시의 현재 운영 방식 목록 |
 | E2E | 1개 | 1개 (7단계) | 회원가입(필수 약관 동의) → 로그인 → 학습 기록 → 지원 추가 → AI 자소서 생성(가짜 Groq, 프롬프트 내용 확인) → 회원 탈퇴 신청 → 다시 로그인하면 복구 확인 화면(복구하지 않으면 앱 차단) |
 
-- 커버리지(statements 기준, 2026-12-20 재측정)
-  - 백엔드: 전체 94.9% · `services/` 97.8% · `controllers/` 80.6%. 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
-  - 프론트엔드: 전체 84.6% · `api/` 91.5% · `hooks/` 97.5% · `pages/` 73.8%. 화면(`pages/`)은 핵심 화면 위주로 테스트하고 있습니다.
+- 커버리지(statements 기준, 2026-12-21 재측정)
+  - 백엔드: 전체 95.0% · `services/` 97.8% · `controllers/` 80.9%. 컨트롤러는 통합 테스트가 일부 경로만 지나가서 낮습니다.
+  - 프론트엔드: 전체 84.7% · `api/` 91.6% · `hooks/` 97.6% · `pages/` 74.0%. 화면(`pages/`)은 핵심 화면 위주로 테스트하고 있습니다.
   - 위 계층별 80% 기준은 CI 에서 강제합니다.
 - 통합 테스트는 단위 테스트가 잡지 못하는 문제(미들웨어 누락, 의존성 override 로 인한 런타임 오류)를 실제로 잡아낸 이력이 있습니다.
 - DB 는 테스트에서 mock 으로 대체합니다. 마이그레이션·FK 동작은 로컬 Postgres(`docker-compose.dev.yml`)에 적용해서 따로 확인합니다.

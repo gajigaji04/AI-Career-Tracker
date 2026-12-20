@@ -11,7 +11,14 @@ import * as dashboardApi from "../api/dashboard";
 import * as projectApi from "../api/project";
 import * as resumeApi from "../api/resume";
 import * as studyApi from "../api/study";
-import { useAiAnalyses, useGenerateCoverLetter, useGenerateInterviewQuestions } from "../hooks/useAI";
+import {
+  aiRevisionsKey,
+  useAiAnalyses,
+  useAiAnalysisRevisions,
+  useGenerateCoverLetter,
+  useGenerateInterviewQuestions,
+  useUpdateAiAnalysis,
+} from "../hooks/useAI";
 import {
   useApplication,
   useApplicationStatusCounts,
@@ -327,6 +334,36 @@ describe("조회 훅", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(aiApi.getAiAnalyses).toHaveBeenCalledWith("app1", { limit: 20 });
+  });
+
+  it("useAiAnalysisRevisions: 창을 열기 전에는 요청하지 않고, 열면 limit 20 으로 받는다", async () => {
+    vi.mocked(aiApi.getAiAnalysisRevisions).mockResolvedValue({ success: true, data: [], nextCursor: null });
+    const { wrapper } = setup();
+
+    const { result, rerender } = renderHook(({ open }) => useAiAnalysisRevisions("an1", open), {
+      wrapper,
+      initialProps: { open: false },
+    });
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(aiApi.getAiAnalysisRevisions).not.toHaveBeenCalled();
+
+    rerender({ open: true });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(aiApi.getAiAnalysisRevisions).mock.calls[0]).toEqual(["an1", { limit: 20 }]);
+  });
+
+  it("useUpdateAiAnalysis: 저장하면 기록 목록과 그 결과의 편집 이력을 새로 받는다", async () => {
+    vi.mocked(aiApi.updateAiAnalysis).mockResolvedValue({ success: true, data: {} as never });
+    const { wrapper, invalidateSpy } = setup();
+    const { result } = renderHook(() => useUpdateAiAnalysis("app1"), { wrapper });
+
+    act(() => result.current.mutate({ id: "an1", editedContent: "고친 글" }));
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(aiApi.updateAiAnalysis).toHaveBeenCalledWith("an1", "고친 글");
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["ai-analyses", "app1"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: aiRevisionsKey("an1") });
   });
 });
 

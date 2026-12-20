@@ -21,12 +21,26 @@ import Select from "../components/common/Select";
 import Textarea from "../components/common/Textarea";
 import type { Application } from "../api/application";
 import type { MockInterviewSession } from "../api/ai";
+import type { BadgeTone } from "../components/common/Badge";
 import { formatShortDate, toDateKey } from "../utils/date";
 import styles from "./MockInterviewPage.module.css";
 
 const ANSWER_MAX = 3000;
 /** 한 세션의 질문 수 상한 (서버 MOCK_INTERVIEW_MAX_QUESTIONS 와 같음) */
 const MAX_QUESTIONS = 5;
+
+/** 점수 구간별 배지 색: 80 이상 좋음, 60 이상 보통, 그 아래 보완 필요 */
+const scoreTone = (score: number): BadgeTone => (score >= 80 ? "success" : score >= 60 ? "primary" : "warning");
+
+/** label 은 화면 읽기용 (옆에 보이는 설명이 있으면 생략) */
+function ScoreBadge({ score, label }: { score: number; label?: string }) {
+  return (
+    <Badge tone={scoreTone(score)} dot={false}>
+      {label && <span className="sr-only">{label} </span>}
+      <span className="num">{score}점</span>
+    </Badge>
+  );
+}
 
 export default function MockInterviewPage() {
   const { data: appData, isLoading, isError, refetch } = useApplication();
@@ -91,7 +105,7 @@ export default function MockInterviewPage() {
     <div className={styles.page}>
       <PageHeader
         title="모의 면접"
-        description="지원 내역을 고르면 AI 면접관이 질문을 하고, 답변마다 피드백과 다음 질문을 줍니다."
+        description="지원 내역을 고르면 AI 면접관이 질문을 하고, 답변마다 피드백·점수(0~100)와 다음 질문을 줍니다."
       />
 
       <PageState isLoading={isLoading} isError={isError} onRetry={() => void refetch()}>
@@ -178,10 +192,13 @@ export default function MockInterviewPage() {
                       )}
                       {turn.feedback && (
                         <div className={styles.feedbackBox}>
-                          <p className={styles.turnLabel}>
-                            <Icon name="info" size={14} />
-                            피드백
-                          </p>
+                          <div className={styles.feedbackHeader}>
+                            <p className={styles.turnLabel}>
+                              <Icon name="info" size={14} />
+                              피드백
+                            </p>
+                            {turn.score !== null && <ScoreBadge score={turn.score} label={`질문 ${turn.seq} 점수`} />}
+                          </div>
                           <p className={styles.answerText}>{turn.feedback}</p>
                         </div>
                       )}
@@ -214,7 +231,15 @@ export default function MockInterviewPage() {
 
               {session?.status === "COMPLETED" && (
                 <div className={styles.finished}>
-                  <p>모의 면접이 끝났습니다. (질문 {turns.length}개)</p>
+                  <p className={styles.finishedText}>
+                    모의 면접이 끝났습니다. (질문 {turns.length}개)
+                    {session.score !== null && (
+                      <>
+                        {" "}
+                        종합 점수 <ScoreBadge score={session.score} />
+                      </>
+                    )}
+                  </p>
                   <Button variant="secondary" onClick={resetSession}>
                     새 모의 면접
                   </Button>
@@ -251,6 +276,7 @@ export default function MockInterviewPage() {
                                 <span className="num">
                                   질문 {item.questionCount}/{MAX_QUESTIONS}
                                 </span>
+                                {item.score !== null && <ScoreBadge score={item.score} label="종합 점수" />}
                                 <span className="num">{formatShortDate(toDateKey(item.createdAt))}</span>
                               </p>
                             </div>

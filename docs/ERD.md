@@ -220,6 +220,21 @@ AI 생성 결과 (덮어쓰지 않고 누적). `content` 는 AI 원본이고 사
 
 ---
 
+## AiAnalysisRevision
+
+AI 결과 편집 이력. 편집본을 저장할 때마다 1건 남깁니다 (가장 최근 이력과 같은 내용이면 건너뜀, 결과당 최근 20건 유지, 편집 취소해도 남김). 마이그레이션 때 기존 편집본은 `editedAt` 시각으로 첫 이력에 옮겼습니다.
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 이력 ID |
+| analysisId | String (FK → AiAnalysis, **ON DELETE CASCADE**) | 대상 AI 결과 |
+| content | String | 저장한 편집본 |
+| createdAt | DateTime | 저장 시각 |
+
+인덱스: `(analysisId, createdAt, id)` (목록: 최신순 cursor 페이지네이션)
+
+---
+
 ## ReminderDispatch
 
 리마인더 발송 기록. 같은 일정은 한 번만 보내도록 `(userId, kind, targetId, targetAt)` 를 유일 제약으로 둡니다. 발송이 실패하면 기록을 지워 다음 실행에서 다시 보냅니다. 실발송은 아직 없고 로컬 mock 발송만 기록합니다 (P2-8 이후 연결).
@@ -289,12 +304,13 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 
 ## MockInterviewSession
 
-모의 면접 세션. 질문·답변·피드백은 턴(`MockInterviewTurn`)에 쌓습니다. 사용자·지원 내역 삭제 시 함께 삭제됩니다 (CASCADE).
+모의 면접 세션. 질문·답변·피드백·점수는 턴(`MockInterviewTurn`)에 쌓습니다. 사용자·지원 내역 삭제 시 함께 삭제됩니다 (CASCADE).
 
 | Column | Type | Description |
 | --- | --- | --- |
 | id | String (PK) | 세션 ID |
 | status | Enum | IN_PROGRESS, COMPLETED (마지막 질문에 답하면 COMPLETED) |
+| score | Int? | 종합 점수 0~100. 끝날 때 문항 점수 평균(반올림, null 문항 제외)으로 저장. 진행 중·점수 도입 전 세션은 null |
 | userId | String (FK → User, **ON DELETE CASCADE**) | 소유자 |
 | applicationId | String (FK → Application, **ON DELETE CASCADE**) | 대상 지원 내역 |
 | createdAt / updatedAt | DateTime | 생성·수정 시각 |
@@ -303,7 +319,7 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 
 ## MockInterviewTurn
 
-모의 면접의 질문 한 개와 그 답변·피드백. `answer` 는 답변 전에는 null 이고, 답변 저장 시 한 번만 채웁니다 (`answer IS NULL` 조건으로 잠가 중복 제출을 막음).
+모의 면접의 질문 한 개와 그 답변·피드백·점수. `answer` 는 답변 전에는 null 이고, 답변 저장 시 한 번만 채웁니다 (`answer IS NULL` 조건으로 잠가 중복 제출을 막음).
 
 | Column | Type | Description |
 | --- | --- | --- |
@@ -312,6 +328,7 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 | question | String | 질문 |
 | answer | String? | 지원자 답변 (답변 전 null) |
 | feedback | String? | AI 피드백 |
+| score | Int? | 답변 점수 0~100 (AI 채점, 피드백과 함께 저장). 답변 전·점수 도입 전 답변은 null |
 | createdAt | DateTime | 생성 시각 |
 | sessionId | String (FK → MockInterviewSession, **ON DELETE CASCADE**) | 세션 |
 
@@ -325,6 +342,7 @@ User (1)
 ├── Project (N)
 ├── Application (N)
 │   └── AiAnalysis (N)   ← Application 삭제 시 함께 삭제 (CASCADE)
+│       └── AiAnalysisRevision (N) ← 편집 이력, AiAnalysis 삭제 시 함께 삭제 (CASCADE)
 ├── JobPosting (N)
 │   ├── Application (0..N) ← JobPosting 삭제 시 연결만 해제 (SET NULL), 서비스에서 공고당 1건으로 제한
 │   └── JobFitAnalysis (N) ← JobPosting 삭제 시 함께 삭제 (CASCADE)
@@ -338,4 +356,4 @@ User (1)
 └── AiAnalysis (N)
 ```
 
-- 기존 모델(`Study`·`Project`·`Application`·`Resume`·`AiAnalysis`)의 `User` FK 는 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴(`DELETE /auth/me`)는 `deletedAt` 만 기록하고(30일 유예), 유예가 지난 계정을 지우는 삭제 작업(`accountDeletion.service.ts`)이 FK 를 바꾸지 않고 한 트랜잭션 안에 사용자 행을 `FOR UPDATE` 로 잠근 뒤 유예가 끝났는지 다시 확인하고 `AiAnalysis` → `Application`(단계 기록·면접 CASCADE) → `Study` → `Project` → `Resume`(분석 기록 CASCADE) → `User`(`JobPosting`·`JobFitAnalysis`·`ResumeAnalysis`·`AiUsage` CASCADE) 순서로 지웁니다. 이력서 S3 파일은 커밋 뒤에 지우고 실패는 로그로 남깁니다 ([API.md](./API.md#auth)).
+- 기존 모델(`Study`·`Project`·`Application`·`Resume`·`AiAnalysis`)의 `User` FK 는 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴(`DELETE /auth/me`)는 `deletedAt` 만 기록하고(30일 유예), 유예가 지난 계정을 지우는 삭제 작업(`accountDeletion.service.ts`)이 FK 를 바꾸지 않고 한 트랜잭션 안에 사용자 행을 `FOR UPDATE` 로 잠근 뒤 유예가 끝났는지 다시 확인하고 `AiAnalysis`(편집 이력 CASCADE) → `Application`(단계 기록·면접 CASCADE) → `Study` → `Project` → `Resume`(분석 기록 CASCADE) → `User`(`JobPosting`·`JobFitAnalysis`·`ResumeAnalysis`·`AiUsage` CASCADE) 순서로 지웁니다. 이력서 S3 파일은 커밋 뒤에 지우고 실패는 로그로 남깁니다 ([API.md](./API.md#auth)).

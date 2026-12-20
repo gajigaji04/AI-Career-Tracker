@@ -122,7 +122,22 @@ model AiAnalysis {
   jobPosting    JobPosting?    @relation(fields: [jobPostingId], references: [id], onDelete: SetNull)
   userId        String
   user          User           @relation(fields: [userId], references: [id])
+  // 편집 이력 (저장할 때마다 1건, 최근 20건 유지)
+  revisions     AiAnalysisRevision[]
   createdAt     DateTime       @default(now())
+}
+
+// AI 결과 편집 이력. 편집본을 저장할 때마다 그 내용을 남긴다 (편집 취소해도 남김)
+model AiAnalysisRevision {
+  id         String     @id @default(uuid())
+  content    String
+  analysisId String
+  // AI 결과 삭제 시 이력도 함께 삭제
+  analysis   AiAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  createdAt  DateTime   @default(now())
+
+  // 결과별 최신순 목록 (cursor: createdAt desc → id desc)
+  @@index([analysisId, createdAt, id])
 }
 
 model Project {
@@ -219,6 +234,8 @@ enum MockInterviewStatus {
 model MockInterviewSession {
   id            String              @id @default(uuid())
   status        MockInterviewStatus @default(IN_PROGRESS)
+  // 종합 점수 (0~100). 마지막 답변을 채점해 세션이 끝날 때 문항 점수 평균(반올림)으로 저장. 점수 도입 전 세션·진행 중 세션은 null
+  score         Int?
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 
@@ -238,6 +255,8 @@ model MockInterviewTurn {
   // 답변 전에는 null. 답변을 저장할 때 한 번만 채운다
   answer    String?
   feedback  String?
+  // 답변 점수 (0~100). 피드백과 함께 저장. 점수 도입 전 답변은 null
+  score     Int?
   createdAt DateTime             @default(now())
 
   sessionId String

@@ -254,27 +254,82 @@ export const getAiAnalyses = async (userId: string, applicationId: string, query
   return toPage(rows, query.limit, (row) => row.createdAt);
 };
 
-/**
- * AI 결과 편집본 저장. null 이면 편집을 지우고 원본을 다시 보여준다.
- * 원본(content)은 바꾸지 않는다. 남의 결과는 404.
- */
-export const updateAiAnalysis = async (userId: string, id: string, editedContent: string | null) => {
-  const row = await prisma.aiAnalysis.findFirst({ where: { id, userId } });
-  if (!row) throw new AppError("AI 결과를 찾을 수 없습니다.", 404);
+const AI_ANALYSIS_NOT_FOUND = "AI 결과를 찾을 수 없습니다.";
 
-  return prisma.aiAnalysis.update({
-    where: { id },
-    data:
-      editedContent === null
-        ? { editedContent: null, editedAt: null }
-        : { editedContent, editedAt: new Date() },
+/** AI 결과 하나당 남기는 편집 이력 수 (오래된 것부터 지운다) */
+export const AI_REVISION_KEEP = 20;
+
+const revisionOrder = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+
+/** 본인 AI 결과 행을 잠근다 (편집 이력 추가·정리를 한 번에 하나씩). 없거나 남의 것이면 404 */
+const lockOwnedAiAnalysis = async (tx: Prisma.TransactionClient, id: string, userId: string) => {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "AiAnalysis" WHERE "id" = ${id} AND "userId" = ${userId} FOR UPDATE
+  `;
+  if (rows.length === 0) throw new AppError(AI_ANALYSIS_NOT_FOUND, 404);
+};
+
+/**
+ * AI 결과 편집본 저장. null 이면 편집을 지우고 원본을 다시 보여준다 (편집 이력은 남긴다).
+ * 원본(content)은 바꾸지 않는다. 남의 결과는 404.
+ * 편집본을 저장하면 이력을 1건 남기고(가장 최근 이력과 같은 내용이면 건너뜀), 최근 AI_REVISION_KEEP 건만 유지한다.
+ * 이력 버전으로 되돌리기도 이 함수로 그 내용을 다시 저장한다.
+ */
+export const updateAiAnalysis = async (userId: string, id: string, editedContent: string | null) =>
+  prisma.$transaction(async (tx) => {
+    await lockOwnedAiAnalysis(tx, id, userId);
+
+    if (editedContent === null) {
+      return tx.aiAnalysis.update({ where: { id }, data: { editedContent: null, editedAt: null } });
+    }
+
+    const now = new Date();
+    const latest = await tx.aiAnalysisRevision.findFirst({
+      where: { analysisId: id },
+      orderBy: revisionOrder,
+      select: { content: true },
+    });
+    if (latest?.content !== editedContent) {
+      await tx.aiAnalysisRevision.create({ data: { analysisId: id, content: editedContent, createdAt: now } });
+      const stale = await tx.aiAnalysisRevision.findMany({
+        where: { analysisId: id },
+        orderBy: revisionOrder,
+        skip: AI_REVISION_KEEP,
+        select: { id: true },
+      });
+      if (stale.length > 0) {
+        await tx.aiAnalysisRevision.deleteMany({ where: { id: { in: stale.map((row) => row.id) } } });
+      }
+    }
+
+    return tx.aiAnalysis.update({ where: { id }, data: { editedContent, editedAt: now } });
   });
+
+/** AI 결과 편집 이력 (최신순 → id 순, cursor 페이지). 남의 결과는 404 */
+export const getAiAnalysisRevisions = async (userId: string, id: string, query: PageListQuery = {}) => {
+  const owned = await prisma.aiAnalysis.findFirst({ where: { id, userId }, select: { id: true } });
+  if (!owned) throw new AppError(AI_ANALYSIS_NOT_FOUND, 404);
+
+  const conditions: Prisma.AiAnalysisRevisionWhereInput[] = [];
+  if (query.cursor) {
+    const { value, id: cursorId } = query.cursor;
+    conditions.push({ OR: [{ createdAt: { lt: value } }, { createdAt: value, id: { lt: cursorId } }] });
+  }
+
+  const rows = await prisma.aiAnalysisRevision.findMany({
+    where: { analysisId: id, AND: conditions },
+    orderBy: revisionOrder,
+    select: { id: true, content: true, createdAt: true },
+    ...takeFor(query.limit),
+  });
+
+  return toPage(rows, query.limit, (row) => row.createdAt);
 };
 
 /** AI 결과 삭제. 외부 호출이 없으므로 일일 사용량에는 영향이 없다. 남의 결과는 404 */
 export const deleteAiAnalysis = async (userId: string, id: string) => {
   const row = await prisma.aiAnalysis.findFirst({ where: { id, userId } });
-  if (!row) throw new AppError("AI 결과를 찾을 수 없습니다.", 404);
+  if (!row) throw new AppError(AI_ANALYSIS_NOT_FOUND, 404);
 
   await prisma.aiAnalysis.delete({ where: { id } });
 };

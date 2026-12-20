@@ -56,6 +56,10 @@ describe("exportUserData() (D1)", () => {
       expect.objectContaining({ select: { id: true, fileName: true, version: true, createdAt: true } }),
     );
     for (const relation of RELATIONS) expect(args.select).toHaveProperty(relation);
+    // AI 결과는 편집 이력(내용·시각)도 함께 내보낸다
+    expect(args.select.aiAnalyses).toEqual(
+      expect.objectContaining({ include: { revisions: { orderBy: { createdAt: "asc" }, select: { content: true, createdAt: true } } } }),
+    );
   });
 
   it("프로필과 관계 데이터를 나눠 형식 정보와 함께 돌려준다", async () => {

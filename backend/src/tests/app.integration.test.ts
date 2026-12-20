@@ -22,6 +22,12 @@ vi.mock("../prisma/prisma", () => ({
       update: vi.fn(),
       delete: vi.fn(),
     },
+    aiAnalysisRevision: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      deleteMany: vi.fn(),
+    },
     aiUsage: {
       groupBy: vi.fn(),
       count: vi.fn(),
@@ -530,14 +536,19 @@ describe("AI 결과 편집·삭제 라우트 (B4)", () => {
     `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
   ];
   const mockAi = () => vi.mocked(prisma.aiAnalysis);
+  const mockRevision = () => vi.mocked(prisma.aiAnalysisRevision);
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockUser.findUnique.mockResolvedValue(fakeUser as never);
+    vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: typeof prisma) => unknown) =>
+      fn(prisma)) as never);
   });
 
-  it("PATCH /ai/analyses/:id 는 편집본을 저장한다", async () => {
-    mockAi().findFirst.mockResolvedValue({ id: "an-1", userId: fakeUser.id } as never);
+  it("PATCH /ai/analyses/:id 는 편집본을 저장하고 이력을 남긴다", async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: "an-1" }] as never);
+    mockRevision().findFirst.mockResolvedValue(null);
+    mockRevision().findMany.mockResolvedValue([]);
     mockAi().update.mockResolvedValue({ id: "an-1", content: "원본", editedContent: "고친 글" } as never);
 
     const res = await request(app)
@@ -548,6 +559,35 @@ describe("AI 결과 편집·삭제 라우트 (B4)", () => {
     expect(res.status).toBe(200);
     expect(res.body.data.editedContent).toBe("고친 글");
     expect(mockAi().update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "an-1" } }));
+    expect(mockRevision().create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ analysisId: "an-1", content: "고친 글" }),
+    });
+  });
+
+  it("GET /ai/analyses/:id/revisions 는 편집 이력을 { data, nextCursor } 로 돌려주고, 남의 결과는 404, 잘못된 limit 은 400", async () => {
+    mockAi().findFirst.mockResolvedValueOnce({ id: "an-1" } as never);
+    mockRevision().findMany.mockResolvedValue([
+      { id: "r-1", content: "고친 글", createdAt: new Date("2026-12-21T01:00:00Z") },
+    ] as never);
+
+    const ok = await request(app).get("/ai/analyses/an-1/revisions?limit=20").set("Cookie", auth());
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({
+      success: true,
+      data: [{ id: "r-1", content: "고친 글", createdAt: "2026-12-21T01:00:00.000Z" }],
+      nextCursor: null,
+    });
+    expect(mockAi().findFirst).toHaveBeenCalledWith({ where: { id: "an-1", userId: fakeUser.id }, select: { id: true } });
+
+    mockAi().findFirst.mockResolvedValueOnce(null);
+    const missing = await request(app).get("/ai/analyses/other/revisions").set("Cookie", auth());
+    expect(missing.status).toBe(404);
+
+    const bad = await request(app).get("/ai/analyses/an-1/revisions?limit=0").set("Cookie", auth());
+    expect(bad.status).toBe(400);
+
+    const noAuth = await request(app).get("/ai/analyses/an-1/revisions");
+    expect(noAuth.status).toBe(401);
   });
 
   it.each([
@@ -562,7 +602,7 @@ describe("AI 결과 편집·삭제 라우트 (B4)", () => {
   });
 
   it("PATCH 로 남의(없는) 결과를 고치면 404", async () => {
-    mockAi().findFirst.mockResolvedValue(null);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([] as never);
 
     const res = await request(app)
       .patch("/ai/analyses/other")

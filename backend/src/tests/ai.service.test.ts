@@ -3,7 +3,16 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { mockCreate, usage, tx } = vi.hoisted(() => {
   const usage = { count: vi.fn(), create: vi.fn(), updateMany: vi.fn(), groupBy: vi.fn() };
-  return { mockCreate: vi.fn(), usage, tx: { $queryRaw: vi.fn(), aiUsage: usage } };
+  return {
+    mockCreate: vi.fn(),
+    usage,
+    tx: {
+      $queryRaw: vi.fn(),
+      aiUsage: usage,
+      aiAnalysis: { update: vi.fn() },
+      aiAnalysisRevision: { findFirst: vi.fn(), create: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() },
+    },
+  };
 });
 
 vi.mock("groq-sdk", () => ({
@@ -19,6 +28,7 @@ vi.mock("../prisma/prisma", () => ({
     project: { findMany: vi.fn() },
     study: { findMany: vi.fn() },
     aiAnalysis: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    aiAnalysisRevision: { findMany: vi.fn() },
     aiUsage: usage,
     $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
   },
@@ -32,7 +42,9 @@ import {
   generateCoverLetter,
   generateInterviewQuestions,
   getAiAnalyses,
+  getAiAnalysisRevisions,
   updateAiAnalysis,
+  AI_REVISION_KEEP,
 } from "../services/ai.service";
 
 const mockApplication = vi.mocked(prisma.application);
@@ -526,37 +538,123 @@ describe("AI 결과 편집·삭제", () => {
     vi.clearAllMocks();
   });
 
-  it("편집본은 editedContent 에 저장하고 원본 content 는 건드리지 않는다", async () => {
-    mockAiAnalysis.findFirst.mockResolvedValue(fakeAiAnalysis as never);
-    mockAiAnalysis.update.mockResolvedValue({ ...fakeAiAnalysis, editedContent: "고친 글" } as never);
+  const owned = () => tx.$queryRaw.mockResolvedValue([{ id: "analysis-id-789" }]);
+
+  it("편집본은 본인 결과 행을 잠근 뒤 editedContent 에 저장하고, 원본 content 는 건드리지 않으며 이력을 1건 남긴다", async () => {
+    owned();
+    tx.aiAnalysisRevision.findFirst.mockResolvedValue(null);
+    tx.aiAnalysisRevision.findMany.mockResolvedValue([]);
+    tx.aiAnalysis.update.mockResolvedValue({ ...fakeAiAnalysis, editedContent: "고친 글" });
 
     await updateAiAnalysis(USER_ID, "analysis-id-789", "고친 글");
 
-    const call = mockAiAnalysis.update.mock.calls[0]![0] as { data: Record<string, unknown> };
+    const lockSql = (tx.$queryRaw.mock.calls[0]![0] as TemplateStringsArray).join("?");
+    expect(lockSql).toContain("FOR UPDATE");
+    expect(tx.$queryRaw.mock.calls[0]!.slice(1)).toEqual(["analysis-id-789", USER_ID]);
+    const call = tx.aiAnalysis.update.mock.calls[0]![0] as { data: Record<string, unknown> };
     expect(call.data.editedContent).toBe("고친 글");
     expect(call.data.editedAt).toBeInstanceOf(Date);
     expect(call.data).not.toHaveProperty("content");
+    // 이력 시각은 편집 시각과 같다
+    expect(tx.aiAnalysisRevision.create).toHaveBeenCalledWith({
+      data: { analysisId: "analysis-id-789", content: "고친 글", createdAt: call.data.editedAt },
+    });
+    expect(tx.aiAnalysisRevision.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("null 로 저장하면 편집본과 편집 시각을 지워 원본을 다시 보여준다", async () => {
-    mockAiAnalysis.findFirst.mockResolvedValue(fakeAiAnalysis as never);
-    mockAiAnalysis.update.mockResolvedValue(fakeAiAnalysis as never);
+  it("가장 최근 이력과 같은 내용이면 이력을 더 만들지 않는다 (편집본·시각은 저장)", async () => {
+    owned();
+    tx.aiAnalysisRevision.findFirst.mockResolvedValue({ content: "고친 글" });
+    tx.aiAnalysis.update.mockResolvedValue({ ...fakeAiAnalysis, editedContent: "고친 글" });
+
+    await updateAiAnalysis(USER_ID, "analysis-id-789", "고친 글");
+
+    expect(tx.aiAnalysisRevision.findFirst).toHaveBeenCalledWith({
+      where: { analysisId: "analysis-id-789" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { content: true },
+    });
+    expect(tx.aiAnalysisRevision.create).not.toHaveBeenCalled();
+    expect(tx.aiAnalysis.update).toHaveBeenCalled();
+  });
+
+  it(`이력이 ${AI_REVISION_KEEP}건을 넘으면 오래된 것부터 지운다`, async () => {
+    owned();
+    tx.aiAnalysisRevision.findFirst.mockResolvedValue({ content: "이전 글" });
+    tx.aiAnalysisRevision.findMany.mockResolvedValue([{ id: "old-1" }, { id: "old-2" }]);
+    tx.aiAnalysis.update.mockResolvedValue(fakeAiAnalysis);
+
+    await updateAiAnalysis(USER_ID, "analysis-id-789", "새 글");
+
+    expect(tx.aiAnalysisRevision.findMany).toHaveBeenCalledWith({
+      where: { analysisId: "analysis-id-789" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: AI_REVISION_KEEP,
+      select: { id: true },
+    });
+    expect(tx.aiAnalysisRevision.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["old-1", "old-2"] } } });
+  });
+
+  it("null 로 저장하면 편집본과 편집 시각을 지워 원본을 다시 보여주고, 이력은 남긴다", async () => {
+    owned();
+    tx.aiAnalysis.update.mockResolvedValue(fakeAiAnalysis);
 
     await updateAiAnalysis(USER_ID, "analysis-id-789", null);
 
-    expect(mockAiAnalysis.update).toHaveBeenCalledWith({
+    expect(tx.aiAnalysis.update).toHaveBeenCalledWith({
       where: { id: "analysis-id-789" },
       data: { editedContent: null, editedAt: null },
     });
+    expect(tx.aiAnalysisRevision.create).not.toHaveBeenCalled();
+    expect(tx.aiAnalysisRevision.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("남의 결과(또는 없는 결과)는 편집·삭제 모두 404 이고 바꾸지 않는다", async () => {
+  it("남의 결과(또는 없는 결과)는 편집·삭제·이력 조회 모두 404 이고 바꾸지 않는다", async () => {
+    tx.$queryRaw.mockResolvedValue([]);
     mockAiAnalysis.findFirst.mockResolvedValue(null);
 
     await expect(updateAiAnalysis(USER_ID, "x", "내용")).rejects.toThrow("AI 결과를 찾을 수 없습니다.");
     await expect(deleteAiAnalysis(USER_ID, "x")).rejects.toThrow("AI 결과를 찾을 수 없습니다.");
-    expect(mockAiAnalysis.update).not.toHaveBeenCalled();
+    await expect(getAiAnalysisRevisions(USER_ID, "x")).rejects.toThrow("AI 결과를 찾을 수 없습니다.");
+    expect(tx.aiAnalysis.update).not.toHaveBeenCalled();
+    expect(tx.aiAnalysisRevision.create).not.toHaveBeenCalled();
     expect(mockAiAnalysis.delete).not.toHaveBeenCalled();
+    expect(prisma.aiAnalysisRevision.findMany).not.toHaveBeenCalled();
+  });
+
+  it("편집 이력은 본인 결과만, 최신순으로 limit+1 건 조회해 nextCursor 를 만들고 cursor 는 (createdAt, id) 경계가 된다", async () => {
+    mockAiAnalysis.findFirst.mockResolvedValue({ id: "analysis-id-789" } as never);
+    const rows = [
+      { id: "r-3", content: "3", createdAt: new Date("2026-12-21T03:00:00Z") },
+      { id: "r-2", content: "2", createdAt: new Date("2026-12-21T02:00:00Z") },
+      { id: "r-1", content: "1", createdAt: new Date("2026-12-21T01:00:00Z") },
+    ];
+    vi.mocked(prisma.aiAnalysisRevision.findMany).mockResolvedValue(rows as never);
+
+    const page = await getAiAnalysisRevisions(USER_ID, "analysis-id-789", { limit: 2 });
+
+    expect(mockAiAnalysis.findFirst).toHaveBeenCalledWith({
+      where: { id: "analysis-id-789", userId: USER_ID },
+      select: { id: true },
+    });
+    const args = vi.mocked(prisma.aiAnalysisRevision.findMany).mock.calls[0]![0]!;
+    expect(args).toMatchObject({
+      where: { analysisId: "analysis-id-789", AND: [] },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, content: true, createdAt: true },
+      take: 3,
+    });
+    expect(page.items.map((r) => r.id)).toEqual(["r-3", "r-2"]);
+    expect(decodeCursor(page.nextCursor!, "date")).toEqual({ value: rows[1]!.createdAt, id: "r-2" });
+
+    vi.mocked(prisma.aiAnalysisRevision.findMany).mockResolvedValue([] as never);
+    await getAiAnalysisRevisions(USER_ID, "analysis-id-789", { cursor: { value: rows[1]!.createdAt, id: "r-2" } });
+    const next = vi.mocked(prisma.aiAnalysisRevision.findMany).mock.calls[1]![0]!;
+    expect(next.where).toEqual({
+      analysisId: "analysis-id-789",
+      AND: [{ OR: [{ createdAt: { lt: rows[1]!.createdAt } }, { createdAt: rows[1]!.createdAt, id: { lt: "r-2" } }] }],
+    });
+    expect(next).not.toHaveProperty("take");
   });
 
   it("삭제는 본인 결과만 지우고, AI 호출·사용량 기록을 만들지 않는다", async () => {

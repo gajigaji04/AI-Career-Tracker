@@ -50,6 +50,19 @@ export const updateAiAnalysis = async (id: string, editedContent: string | null)
   return res.data;
 };
 
+/** AI 결과 편집 이력 한 건 (편집본을 저장할 때마다 남음, 결과당 최근 20건) */
+export type AiAnalysisRevision = {
+  id: string;
+  content: string;
+  createdAt: string;
+};
+
+/** AI 결과 편집 이력 (최신순, cursor 페이지) */
+export const getAiAnalysisRevisions = async (id: string, params: ListQuery = {}) => {
+  const res = await api.get<ApiListResponse<AiAnalysisRevision>>(`/ai/analyses/${id}/revisions`, { params });
+  return res.data;
+};
+
 export const deleteAiAnalysis = async (id: string) => {
   const res = await api.delete<{ success: boolean; message: string }>(`/ai/analyses/${id}`);
   return res.data;
@@ -68,12 +81,16 @@ export type MockInterviewTurn = {
   question: string;
   answer: string | null;
   feedback: string | null;
+  /** 답변 점수 0~100 (피드백과 함께 저장). 답변 전·점수 도입 전 답변은 null */
+  score: number | null;
   createdAt: string;
 };
 
 export type MockInterviewSession = {
   id: string;
   status: "IN_PROGRESS" | "COMPLETED";
+  /** 종합 점수 0~100 (끝난 세션의 문항 평균). 진행 중·점수 도입 전 세션은 null */
+  score: number | null;
   userId: string;
   applicationId: string;
   turns: MockInterviewTurn[];
@@ -87,10 +104,11 @@ export const startMockInterview = async (applicationId: string) => {
   return res.data;
 };
 
-/** 세션 목록 항목: 턴 본문 없이 지원 회사·포지션과 질문 수 */
+/** 세션 목록 항목: 턴 본문 없이 지원 회사·포지션과 질문 수, 종합 점수 */
 export type MockInterviewListItem = {
   id: string;
   status: MockInterviewSession["status"];
+  score: number | null;
   applicationId: string;
   application: { companyName: string; position: string };
   questionCount: number;

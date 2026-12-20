@@ -119,6 +119,9 @@ export const formatShortDate = (key: DateKey) => {
   return `${year}. ${pad(month)}. ${pad(day)}.`;
 };
 
+/** 서버 시각 → "2026. 11. 29. 14:05" (한국 시각, 목록용) */
+export const formatDateTimeLabel = (date: Date | string) => `${formatShortDate(toDateKey(date))} ${toTimeLabel(date)}`;
+
 /** "2026년 11월 29일 (일)" */
 export const formatDateLabel = (key: DateKey) => {
   const { year, month, day } = parseDateKey(key);
