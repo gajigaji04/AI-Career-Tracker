@@ -26,18 +26,30 @@ const APPLICATION: Application = {
   updatedAt: "2026-11-20T00:00:00.000Z",
 };
 
-const turn = (seq: number, question: string, answer: string | null = null, feedback: string | null = null) => ({
+const turn = (
+  seq: number,
+  question: string,
+  answer: string | null = null,
+  feedback: string | null = null,
+  score: number | null = null,
+) => ({
   id: `t-${seq}`,
   seq,
   question,
   answer,
   feedback,
+  score,
   createdAt: "2026-12-06T03:00:00.000Z",
 });
 
-const session = (turns: ReturnType<typeof turn>[], status: "IN_PROGRESS" | "COMPLETED" = "IN_PROGRESS"): MockInterviewSession => ({
+const session = (
+  turns: ReturnType<typeof turn>[],
+  status: "IN_PROGRESS" | "COMPLETED" = "IN_PROGRESS",
+  score: number | null = null,
+): MockInterviewSession => ({
   id: "s-1",
   status,
+  score,
   userId: "user-1",
   applicationId: "app-1",
   turns,
@@ -81,6 +93,7 @@ describe("MockInterviewPage (B6)", () => {
         {
           id: "s-1",
           status: "IN_PROGRESS",
+          score: null,
           applicationId: "app-1",
           application: { companyName: "카카오", position: "백엔드 개발자" },
           questionCount: 2,
@@ -177,6 +190,52 @@ describe("MockInterviewPage (B6)", () => {
 
     await user.click(screen.getByRole("button", { name: "새 모의 면접" }));
     expect(screen.getByRole("button", { name: "면접 시작" })).toBeInTheDocument();
+  });
+
+  it("답변마다 점수 배지를, 끝난 세션은 종합 점수를 보여 준다 (점수 없는 예전 답변은 배지 없음)", async () => {
+    const user = userEvent.setup();
+    vi.mocked(aiApi.startMockInterview).mockResolvedValue({ success: true, data: session([turn(1, "질문 하나")]) } as never);
+    vi.mocked(aiApi.answerMockInterview).mockResolvedValue({
+      success: true,
+      data: session(
+        [turn(1, "질문 하나", "답변", "예전 피드백"), turn(2, "질문 둘", "답변", "구체적입니다.", 84)],
+        "COMPLETED",
+        84,
+      ),
+    } as never);
+    renderPage();
+    await selectApp(user);
+    await user.click(screen.getByRole("button", { name: "면접 시작" }));
+    await user.type(await screen.findByRole("textbox", { name: "답변" }), "답변");
+    await user.click(screen.getByRole("button", { name: "답변 제출" }));
+
+    expect(await screen.findByText("질문 2 점수")).toBeInTheDocument();
+    expect(screen.queryByText("질문 1 점수")).not.toBeInTheDocument();
+    expect(screen.getByText("모의 면접이 끝났습니다. (질문 2개)", { exact: false })).toHaveTextContent("모의 면접이 끝났습니다. (질문 2개) 종합 점수 84점");
+    expect(screen.getAllByText("84점")).toHaveLength(2);
+  });
+
+  it("지난 모의 면접 목록에 끝난 세션의 종합 점수를 보여 준다", async () => {
+    vi.mocked(aiApi.getMockInterviews).mockResolvedValue({
+      success: true,
+      data: [
+        {
+          id: "s-2",
+          status: "COMPLETED",
+          score: 55,
+          applicationId: "app-1",
+          application: { companyName: "카카오", position: "백엔드 개발자" },
+          questionCount: 5,
+          createdAt: "2026-12-06T03:00:00.000Z",
+          updatedAt: "2026-12-06T03:00:00.000Z",
+        },
+      ],
+      nextCursor: null,
+    } as never);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "지난 모의 면접 목록" });
+    expect(list).toHaveTextContent("종합 점수 55점");
   });
 
   it("답변 저장이 실패하면 입력한 답변을 지우지 않는다", async () => {

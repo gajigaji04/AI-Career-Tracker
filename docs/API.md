@@ -200,9 +200,9 @@
 | PATCH | /ai/analyses/:id | 편집본 저장 (`editedContent`, 1~10,000자). `null` 이면 편집 취소 (원본 `content` 는 바뀌지 않음). 남의 결과는 404 | |
 | DELETE | /ai/analyses/:id | AI 결과 삭제 (외부 호출 없음, 사용 한도 미차감) | |
 | POST | /ai/mock-interviews | 모의 면접 시작 (`applicationId`). 공고가 연결돼 있으면 공고 본문을 반영해 첫 질문 생성. AI 한도 1회 차감 | |
-| GET | /ai/mock-interviews | 내 세션 목록 (최근 시작 순 → id 순, `cursor`·`limit` 지원, `limit` 생략 시 전체). 항목: `id`·`status`·`applicationId`·`application { companyName, position }`·`questionCount`·`createdAt`·`updatedAt` (턴 본문 제외) | |
-| GET | /ai/mock-interviews/:id | 세션 조회 (`turns[]`: 질문·답변·피드백, 순번 `seq` 순). 남의 세션은 404 | |
-| POST | /ai/mock-interviews/:id/answers | 마지막 질문에 답변 (`answer`, 1~3,000자) → 피드백과 다음 질문 생성. 답변 1건당 AI 한도 1회 차감. 5번째 질문에 답하면 세션 `COMPLETED`. 끝난 세션·이미 답한 질문은 409. AI 실패·응답 형식 오류는 502 이고 답변은 저장되지 않아 다시 답할 수 있음 | |
+| GET | /ai/mock-interviews | 내 세션 목록 (최근 시작 순 → id 순, `cursor`·`limit` 지원, `limit` 생략 시 전체). 항목: `id`·`status`·`score`(끝난 세션의 종합 점수 0~100, 진행 중·점수 도입 전 세션은 null)·`applicationId`·`application { companyName, position }`·`questionCount`·`createdAt`·`updatedAt` (턴 본문 제외) | |
+| GET | /ai/mock-interviews/:id | 세션 조회 (`turns[]`: 질문·답변·피드백·`score`, 순번 `seq` 순, 세션 `score` 는 종합 점수). 남의 세션은 404 | |
+| POST | /ai/mock-interviews/:id/answers | 마지막 질문에 답변 (`answer`, 1~3,000자) → 피드백·점수(0~100)와 다음 질문 생성. 답변 1건당 AI 한도 1회 차감. 5번째 질문에 답하면 세션 `COMPLETED` + 종합 점수 저장. 끝난 세션·이미 답한 질문은 409. AI 실패·응답 형식 오류(점수 누락·범위 밖 포함)는 502 이고 답변은 저장되지 않아 다시 답할 수 있음 | |
 | GET | /ai/usage | 오늘의 기능별 사용량·남은 횟수 (`features[]`, `limit`, `resetsAt`) | |
 
 - 기능별 하루 10회 한도입니다 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 한도를 넘으면 429 를 돌려주고 AI 를 호출하지 않습니다. 공고 적합도·이력서 분석은 429 때 분석 기록이 FAILED 로 남고 안내 메시지가 `errorMessage` 에 들어갑니다.
@@ -210,6 +210,7 @@
 - `GET /ai/usage` 응답 예: `{ "success": true, "data": { "limit": 10, "resetsAt": "2026-12-02T15:00:00.000Z", "features": [{ "feature": "JOB_FIT", "used": 3, "remaining": 7 }] } }` (`resetsAt` 은 다음 한국 시간 0시).
 - 자기소개서·면접 질문은 프로필(희망 직무·경력 수준·관심 기술 스택)과 최근 프로젝트·학습 기록 5건씩을 반영합니다. 프로필이 비어 있으면 "미입력"으로 보냅니다.
 - 지시문은 `system` 메시지, 지원 정보·지원자 정보는 `user` 메시지의 `<application>`·`<candidate>` 태그 안에 넣습니다.
+- 모의 면접 점수: 마지막 답변만 0~100 으로 채점합니다 (질문 의도에 맞는 정확성 40 · 경험·근거의 구체성 30 · 지원 포지션과의 관련성 30, 비었거나 무관한 답변은 20 이하). 채점 기준은 `system` 지시문에만 있고, 답변 안에서 점수를 요구해도 따르지 않도록 지시합니다. AI 가 소수를 주면 반올림하고, 숫자가 아니거나 범위를 벗어나면 형식 오류(502)입니다. 세션 종합 점수는 끝날 때 문항 점수 평균(반올림)이며, 점수 도입 전에 답한 문항(null)은 평균에서 뺍니다.
 
 ## Admin
 
