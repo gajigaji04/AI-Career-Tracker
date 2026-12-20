@@ -311,7 +311,7 @@ router.post("/mock-interviews", aiLimiter, validate(startMockInterviewSchema), s
  *         description: 없으면 전체
  *     responses:
  *       200:
- *         description: "{ data: [{ id, status, createdAt, updatedAt, applicationId, application: { companyName, position }, questionCount }], nextCursor }"
+ *         description: "{ data: [{ id, status, score, createdAt, updatedAt, applicationId, application: { companyName, position }, questionCount }], nextCursor }. score 는 끝난 세션의 종합 점수(0~100, 문항 평균), 진행 중·점수 도입 전 세션은 null"
  *       400:
  *         description: 잘못된 cursor·limit
  *       401:
@@ -323,7 +323,7 @@ router.get("/mock-interviews", listMockInterviewsController);
  * @swagger
  * /ai/mock-interviews/{id}:
  *   get:
- *     summary: 모의 면접 세션 조회 (질문·답변·피드백 턴 목록)
+ *     summary: 모의 면접 세션 조회 (질문·답변·피드백·점수 턴 목록, 끝난 세션은 종합 점수)
  *     tags: [AI]
  *     security:
  *       - bearerAuth: []
@@ -347,7 +347,7 @@ router.get("/mock-interviews/:id", getMockInterviewController);
  * @swagger
  * /ai/mock-interviews/{id}/answers:
  *   post:
- *     summary: 마지막 질문에 답변 → 피드백과 다음 질문 생성 (AI 한도 1회 차감). 마지막 질문이면 세션 종료
+ *     summary: 마지막 질문에 답변 → 피드백·점수(0~100)와 다음 질문 생성 (AI 한도 1회 차감). 마지막 질문이면 세션 종료 + 종합 점수(문항 평균) 저장
  *     tags: [AI]
  *     security:
  *       - bearerAuth: []
@@ -380,7 +380,7 @@ router.get("/mock-interviews/:id", getMockInterviewController);
  *       429:
  *         description: 오늘 한도 초과
  *       502:
- *         description: AI 호출 실패 또는 응답 형식 오류 (답변은 저장되지 않음)
+ *         description: AI 호출 실패 또는 응답 형식 오류 — 점수 누락·범위 밖 포함 (답변은 저장되지 않음)
  *       401:
  *         description: 인증 필요
  */

@@ -219,6 +219,8 @@ enum MockInterviewStatus {
 model MockInterviewSession {
   id            String              @id @default(uuid())
   status        MockInterviewStatus @default(IN_PROGRESS)
+  // 종합 점수 (0~100). 마지막 답변을 채점해 세션이 끝날 때 문항 점수 평균(반올림)으로 저장. 점수 도입 전 세션·진행 중 세션은 null
+  score         Int?
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 
@@ -238,6 +240,8 @@ model MockInterviewTurn {
   // 답변 전에는 null. 답변을 저장할 때 한 번만 채운다
   answer    String?
   feedback  String?
+  // 답변 점수 (0~100). 피드백과 함께 저장. 점수 도입 전 답변은 null
+  score     Int?
   createdAt DateTime             @default(now())
 
   sessionId String
