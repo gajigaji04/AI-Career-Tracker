@@ -41,7 +41,10 @@ const exportSelect = {
     select: { id: true, fileName: true, version: true, createdAt: true },
   },
   resumeAnalyses: { orderBy: { createdAt: "asc" } },
-  aiAnalyses: { orderBy: { createdAt: "asc" } },
+  aiAnalyses: {
+    orderBy: { createdAt: "asc" },
+    include: { revisions: { orderBy: { createdAt: "asc" }, select: { content: true, createdAt: true } } },
+  },
   mockInterviewSessions: {
     orderBy: { createdAt: "asc" },
     include: { turns: { orderBy: { seq: "asc" } } },

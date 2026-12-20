@@ -5,6 +5,7 @@ import {
   generateCoverLetter,
   generateInterviewQuestions,
   getAiAnalyses,
+  getAiAnalysisRevisions,
   updateAiAnalysis,
 } from "../services/ai.service";
 import { getAiUsage } from "../services/aiUsage.service";
@@ -33,6 +34,17 @@ export const updateAiAnalysisController = async (req: AuthRequest, res: Response
 export const deleteAiAnalysisController = async (req: AuthRequest, res: Response) => {
   await deleteAiAnalysis(req.userId!, req.params.id as string);
   res.status(200).json({ success: true, message: "삭제 완료" });
+};
+
+export const getAiAnalysisRevisionsController = async (req: AuthRequest, res: Response) => {
+  const result = pageListQuerySchema.safeParse(req.query);
+  if (!result.success) {
+    res.status(400).json({ success: false, errors: result.error.flatten() });
+    return;
+  }
+
+  const page = await getAiAnalysisRevisions(req.userId!, req.params.id as string, result.data);
+  res.json({ success: true, data: page.items, nextCursor: page.nextCursor });
 };
 
 export const getAiAnalysesController = async (req: AuthRequest, res: Response) => {
