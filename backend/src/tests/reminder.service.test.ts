@@ -44,19 +44,19 @@ describe("dispatchReminders()", () => {
     mockDispatch.delete.mockResolvedValue({} as never);
   });
 
-  it("알림을 켠 사용자만 조회하고 한국 시간 내일 범위로 거른다", async () => {
+  it("알림을 켠 사용자(탈퇴 유예 제외)만 조회하고 한국 시간 내일 범위로 거른다", async () => {
     await dispatchReminders(NOW);
 
     const appWhere = mockApplication.findMany.mock.calls[0]![0]!.where as Record<string, unknown>;
     expect(appWhere).toEqual({
       deadlineAt: { gte: new Date("2026-12-06T15:00:00Z"), lt: new Date("2026-12-07T15:00:00Z") },
-      user: { reminderEnabled: true },
+      user: { reminderEnabled: true, deletedAt: null },
     });
 
     const intWhere = mockInterview.findMany.mock.calls[0]![0]!.where as Record<string, unknown>;
     expect(intWhere).toEqual({
       scheduledAt: { gte: new Date("2026-12-06T15:00:00Z"), lt: new Date("2026-12-07T15:00:00Z") },
-      application: { user: { reminderEnabled: true } },
+      application: { user: { reminderEnabled: true, deletedAt: null } },
     });
   });
 

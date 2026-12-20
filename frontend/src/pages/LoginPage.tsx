@@ -6,6 +6,7 @@ import { oauthErrorMessage } from "../api/oauth";
 import SocialLoginButtons from "../components/auth/SocialLoginButtons";
 import { ME_QUERY_KEY } from "../hooks/useMe";
 import { getRedirectPath } from "../routes/redirect";
+import { formatDateLabel, toDateKey } from "../utils/date";
 import type { LoginRedirectState } from "../routes/redirect";
 import AuthLayout from "../components/layouts/AuthLayout";
 import Button from "../components/common/Button";
@@ -23,12 +24,19 @@ export default function LoginPage() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const state = location.state as
-    | ({ registered?: boolean; passwordReset?: boolean; accountDeleted?: boolean } & LoginRedirectState)
+    | ({
+        registered?: boolean;
+        passwordReset?: boolean;
+        accountDeleted?: boolean;
+        /** 탈퇴 신청 직후: 삭제 예정 시각 (ISO) */
+        deletionScheduledAt?: string;
+      } & LoginRedirectState)
     | null;
   const redirectPath = getRedirectPath(state?.from);
   const justRegistered = Boolean(state?.registered);
   const justResetPassword = Boolean(state?.passwordReset);
   const justDeletedAccount = Boolean(state?.accountDeleted);
+  const deletionDate = state?.deletionScheduledAt ? formatDateLabel(toDateKey(state.deletionScheduledAt)) : null;
   // 소셜 로그인 실패는 서버가 /login?oauthError=<코드> 로 돌려보낸다
   const [searchParams] = useSearchParams();
   const oauthError = oauthErrorMessage(searchParams.get("oauthError"));
@@ -38,7 +46,12 @@ export default function LoginPage() {
     setIsLoading(true);
 
     try {
-      await login(email, password);
+      const response = await login(email, password);
+      // 탈퇴 유예 중인 계정: 서버가 복구 확인 쿠키만 심었으므로 복구 확인 화면으로 보낸다
+      if ("restoreRequired" in response.data) {
+        navigate("/account/restore", { replace: true, state: { from: state?.from } });
+        return;
+      }
       // 로그인 전에 받은 "세션 없음" 결과를 새 세션으로 갱신해야 라우트 가드가 통과시킨다
       await queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
       navigate(redirectPath, { replace: true });
@@ -78,7 +91,9 @@ export default function LoginPage() {
         {justDeletedAccount && (
           <p className={styles.success} role="status">
             <Icon name="checkCircle" size={16} />
-            회원 탈퇴가 완료됐습니다. 그동안 이용해 주셔서 감사합니다.
+            {deletionDate
+              ? `탈퇴 신청이 완료됐습니다. ${deletionDate}에 모든 데이터가 삭제되며, 그 전에 다시 로그인하면 계정을 복구할 수 있습니다.`
+              : "탈퇴 신청이 완료됐습니다. 30일 안에 다시 로그인하면 계정을 복구할 수 있습니다."}
           </p>
         )}
 

@@ -51,8 +51,12 @@ const router = Router();
  *                       properties:
  *                         total:
  *                           type: integer
+ *                           description: 전체 사용자 (탈퇴 유예 중인 계정 제외)
  *                         newInPeriod:
  *                           type: integer
+ *                         pendingDeletion:
+ *                           type: integer
+ *                           description: 탈퇴 유예 중인 계정 수
  *                     aiUsage:
  *                       type: object
  *                       properties:

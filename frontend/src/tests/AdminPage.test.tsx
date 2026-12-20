@@ -29,7 +29,7 @@ const FEATURES = [
 
 const statsFor = (days: number, overrides: Partial<AdminStats> = {}): AdminStats => ({
   period: { days, from: days === 7 ? "2026-12-13" : "2026-11-20", to: "2026-12-19" },
-  users: { total: 120, newInPeriod: days === 7 ? 8 : 30 },
+  users: { total: 120, newInPeriod: days === 7 ? 8 : 30, pendingDeletion: 2 },
   aiUsage: {
     total: 8,
     succeeded: 6,
@@ -77,6 +77,7 @@ describe("AdminPage - 관리자 집계 화면", () => {
 
     const summary = screen.getByRole("region", { name: "관리자 요약" });
     expect(within(summary).getByText("120")).toBeInTheDocument();
+    expect(within(summary).getByText("탈퇴 유예 중 2명 제외")).toBeInTheDocument();
     expect(within(summary).getByText("실패율 13%")).toBeInTheDocument();
 
     const featureTable = screen.getByRole("table", { name: "기능별 AI 사용량" });

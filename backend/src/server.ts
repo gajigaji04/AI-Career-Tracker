@@ -7,6 +7,7 @@ import { logger } from "./config/logger";
 import { reportError } from "./config/errorReporter";
 import { prisma } from "./prisma/prisma";
 import { SANDBOX_SENDER_HINT, getMailFrom, isSandboxSender } from "./config/mail";
+import { startAccountPurgeScheduler } from "./services/accountDeletion.service";
 
 const port = Number(process.env.PORT) || 3000;
 // docker stop 은 SIGTERM 후 10초 뒤 SIGKILL — 그 전에 스스로 종료되도록 여유를 둔다
@@ -18,6 +19,8 @@ const server = app.listen(port, () => {
   if (process.env.NODE_ENV === "production" && isSandboxSender(getMailFrom())) {
     logger.warn(SANDBOX_SENDER_HINT);
   }
+  // 탈퇴 유예(30일)가 지난 계정 삭제: 시작 1분 뒤 한 번, 이후 하루 1번
+  startAccountPurgeScheduler();
 });
 
 let shuttingDown = false;

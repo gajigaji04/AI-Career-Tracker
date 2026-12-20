@@ -19,6 +19,7 @@ import {
 } from "../services/oauth/oauth.service";
 import { encodeMockCode } from "../services/oauth/providers";
 import { PRIVACY_VERSION, TERMS_VERSION } from "../config/legal";
+import { readRestoreToken } from "../services/accountDeletion.service";
 
 const mockUser = vi.mocked(prisma.user);
 const mockAccount = vi.mocked(prisma.oAuthAccount);
@@ -120,11 +121,37 @@ describe("resolveProfile() — 로그인·자동 연결·가입 대기", () => {
     expect(result.kind).toBe("login");
     expect(mockAccount.findUnique).toHaveBeenCalledWith({
       where: { provider_providerAccountId: { provider: "GITHUB", providerAccountId: "gh-1" } },
-      select: { user: { select: { id: true, tokenVersion: true } } },
+      select: { user: { select: { id: true, tokenVersion: true, deletedAt: true } } },
     });
     const tokens = (result as { tokens: { refreshToken: string } }).tokens;
     expect(jwt.verify(tokens.refreshToken, process.env.JWT_REFRESH_SECRET!)).toMatchObject({ userId: "u1", tokenVersion: 3 });
     expect(mockUser.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("연결된 계정이 탈퇴 유예 중이면 로그인 대신 복구 확인 토큰을 준다", async () => {
+    const deletedAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    mockAccount.findUnique.mockResolvedValue({ user: { id: "u1", tokenVersion: 4, deletedAt } } as never);
+
+    const result = await resolveProfile("GITHUB", profile);
+
+    expect(result.kind).toBe("restore");
+    expect(readRestoreToken((result as { restoreToken: string }).restoreToken)).toEqual({ userId: "u1", tokenVersion: 4 });
+    expect(mockUser.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("연결된 계정의 유예 기간(30일)이 지났으면 pending_deletion 이고 로그인시키지 않는다", async () => {
+    const deletedAt = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+    mockAccount.findUnique.mockResolvedValue({ user: { id: "u1", tokenVersion: 4, deletedAt } } as never);
+
+    await expect(resolveProfile("GITHUB", profile)).resolves.toEqual({ kind: "error", code: "pending_deletion" });
+  });
+
+  it("같은 이메일의 계정이 탈퇴 유예 중이면 자동 연결하지 않고 pending_deletion", async () => {
+    mockAccount.findUnique.mockResolvedValue(null);
+    mockUser.findFirst.mockResolvedValue({ id: "u1", tokenVersion: 1, deletedAt: new Date() } as never);
+
+    await expect(resolveProfile("GITHUB", profile)).resolves.toEqual({ kind: "error", code: "pending_deletion" });
+    expect(mockAccount.create).not.toHaveBeenCalled();
   });
 
   it("이메일이 없거나 확인되지 않았으면 기존 계정이 있어도 연결하지 않는다", async () => {
@@ -151,7 +178,7 @@ describe("resolveProfile() — 로그인·자동 연결·가입 대기", () => {
     expect(result.kind).toBe("login");
     expect(mockUser.findFirst).toHaveBeenCalledWith({
       where: { email: { equals: "Dev@Example.com", mode: "insensitive" } },
-      select: { id: true, tokenVersion: true },
+      select: { id: true, tokenVersion: true, deletedAt: true },
     });
     expect(mockAccount.create).toHaveBeenCalledWith({
       data: { provider: "GITHUB", providerAccountId: "gh-1", email: "Dev@Example.com", userId: "u1" },
@@ -261,6 +288,17 @@ describe("completeSignup()", () => {
     mockUser.findFirst.mockResolvedValue({ id: "other" } as never);
 
     await expect(completeSignup(token, { name: "a", nickname: "b" })).rejects.toMatchObject({ statusCode: 409 });
+    expect(mockUser.create).not.toHaveBeenCalled();
+  });
+
+  it("그 사이 같은 이메일의 계정이 탈퇴 유예 중이면 409 + 복구 안내", async () => {
+    const token = await pendingToken();
+    mockUser.findFirst.mockResolvedValue({ id: "other", deletedAt: new Date() } as never);
+
+    await expect(completeSignup(token, { name: "a", nickname: "b" })).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining("복구"),
+    });
     expect(mockUser.create).not.toHaveBeenCalled();
   });
 

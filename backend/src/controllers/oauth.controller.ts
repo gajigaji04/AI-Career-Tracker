@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { setAuthCookies } from "./auth.controller";
+import { setAuthCookies, setRestoreCookie } from "./auth.controller";
 import { AppError } from "../errors/AppError";
 import {
   getCallbackUrl,
@@ -78,6 +78,12 @@ export const callback = async (req: Request, res: Response) => {
     clearOAuthCookie(res, SIGNUP_COOKIE);
     setAuthCookies(res, result.tokens);
     res.redirect(302, `${frontend}/oauth/callback`);
+    return;
+  }
+  if (result.kind === "restore") {
+    clearOAuthCookie(res, SIGNUP_COOKIE);
+    setRestoreCookie(res, result.restoreToken);
+    res.redirect(302, `${frontend}/account/restore`);
     return;
   }
   if (result.kind === "signup") {

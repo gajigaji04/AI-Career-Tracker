@@ -16,8 +16,8 @@ type DeleteAccountCardProps = {
 };
 
 /**
- * 회원 탈퇴. 확인 창에서 비밀번호(소셜 가입 계정은 가입 이메일)를 다시 받아 보낸다.
- * 성공하면 로그인 화면으로 이동 (useDeleteAccount)
+ * 회원 탈퇴 신청. 확인 창에서 비밀번호(소셜 가입 계정은 가입 이메일)를 다시 받아 보낸다.
+ * 계정은 30일 유예 뒤 삭제된다. 성공하면 로그인 화면으로 이동해 삭제 예정일을 안내한다 (useDeleteAccount)
  */
 export default function DeleteAccountCard({ email, hasPassword }: DeleteAccountCardProps) {
   const deleteAccount = useDeleteAccount();
@@ -48,7 +48,7 @@ export default function DeleteAccountCard({ email, hasPassword }: DeleteAccountC
   return (
     <Card
       title="회원 탈퇴"
-      description="학습 기록·프로젝트·지원 내역·이력서·채용 공고·AI 분석 결과가 모두 삭제되며 되돌릴 수 없습니다."
+      description="탈퇴를 신청하면 바로 로그아웃되고, 30일 뒤 학습 기록·프로젝트·지원 내역·이력서·채용 공고·AI 분석 결과가 모두 삭제됩니다. 30일 안에 다시 로그인하면 계정을 복구할 수 있습니다."
     >
       <div className={styles.actions}>
         <Button variant="danger" onClick={() => setIsOpen(true)}>
@@ -59,7 +59,7 @@ export default function DeleteAccountCard({ email, hasPassword }: DeleteAccountC
       <ConfirmDialog
         isOpen={isOpen}
         title="회원 탈퇴"
-        message={`${email} 계정과 모든 데이터가 삭제됩니다. 계속하려면 ${hasPassword ? "비밀번호를" : "가입한 이메일을"} 입력해주세요.`}
+        message={`${email} 계정과 모든 데이터가 30일 뒤 삭제됩니다. 등록한 휴대폰 번호는 바로 지워집니다. 계속하려면 ${hasPassword ? "비밀번호를" : "가입한 이메일을"} 입력해주세요.`}
         confirmLabel="탈퇴"
         loading={deleteAccount.isPending}
         onClose={close}

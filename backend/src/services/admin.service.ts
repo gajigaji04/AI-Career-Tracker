@@ -40,8 +40,10 @@ export const getAdminStats = async (days: AdminStatsPeriod, now: Date = new Date
   const periodStart = new Date(kstDayStart(now).getTime() - (days - 1) * DAY_MS);
   const since = toUtcTimestamp(periodStart);
 
-  const [totalUsers, newUsers, signupRows, usageGroups, aiRows] = await Promise.all([
-    prisma.user.count(),
+  const [totalUsers, pendingDeletionUsers, newUsers, signupRows, usageGroups, aiRows] = await Promise.all([
+    // 전체 사용자는 탈퇴 유예 중인 계정을 빼고 센다 (유예 중인 계정 수는 따로)
+    prisma.user.count({ where: { deletedAt: null } }),
+    prisma.user.count({ where: { deletedAt: { not: null } } }),
     prisma.user.count({ where: { createdAt: { gte: periodStart } } }),
     prisma.$queryRaw<DailyRow[]>`
       SELECT to_char("createdAt" + interval '9 hours', 'YYYY-MM-DD') AS day, count(*)::int AS count
@@ -90,7 +92,7 @@ export const getAdminStats = async (days: AdminStatsPeriod, now: Date = new Date
 
   return {
     period: { days, from: kstDateString(periodStart), to: kstDateString(now) },
-    users: { total: totalUsers, newInPeriod: newUsers },
+    users: { total: totalUsers, newInPeriod: newUsers, pendingDeletion: pendingDeletionUsers },
     aiUsage: {
       total: sum(totals),
       succeeded: totals.SUCCEEDED,

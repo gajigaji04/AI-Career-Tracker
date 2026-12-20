@@ -9,6 +9,8 @@ import {
   updateProfile,
   changePassword,
   deleteAccount,
+  getRestoreInfo,
+  restoreAccount,
   listOAuthAccounts,
   unlinkOAuthAccount,
 } from "../services/auth.service";
@@ -22,6 +24,7 @@ vi.mock("../prisma/prisma", () => ({
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
       delete: vi.fn(),
     },
     aiAnalysis: { deleteMany: vi.fn() },
@@ -172,6 +175,66 @@ describe("AuthService", () => {
   });
 
   // ── login() ─────────────────────────────────────────────────────────────────
+  describe("register() — 탈퇴 유예 중인 이메일", () => {
+    it("같은 이메일의 계정이 탈퇴 유예 중이면 409 + 복구 안내이고 만들지 않는다", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue({ ...fakeUser, deletedAt: new Date() } as never);
+
+      await expect(
+        register({ email: fakeUser.email, password: "password123", name: "a", nickname: "b" }),
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining("복구") });
+      expect(mockPrismaUser.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("login() — 탈퇴 유예 중인 계정", () => {
+    it("유예 기간 안이면 로그인 토큰 대신 복구 확인 토큰과 삭제 예정 시각을 준다", async () => {
+      const deletedAt = new Date("2026-12-01T00:00:00.000Z");
+      vi.useFakeTimers({ now: new Date("2026-12-20T00:00:00.000Z"), toFake: ["Date"] });
+      try {
+        mockPrismaUser.findUnique.mockResolvedValue({ ...fakeUser, tokenVersion: 2, deletedAt } as never);
+        mockBcrypt.compare.mockResolvedValue(true as never);
+        mockJwt.sign.mockReturnValue("restore.token" as never);
+
+        const result = await login(fakeUser.email, "password123");
+
+        expect(result).toEqual({
+          kind: "restore",
+          restoreToken: "restore.token",
+          deletionScheduledAt: new Date("2026-12-31T00:00:00.000Z"),
+        });
+        // 복구 확인 토큰 하나만 서명한다 (액세스·리프레시 토큰 없음)
+        expect(mockJwt.sign).toHaveBeenCalledTimes(1);
+        expect(mockJwt.sign).toHaveBeenCalledWith(
+          { userId: fakeUser.id, tokenVersion: 2 },
+          expect.anything(),
+          expect.objectContaining({ audience: "careerhub-account-restore" }),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("비밀번호가 틀리면 유예 중이어도 같은 401", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue({ ...fakeUser, deletedAt: new Date() } as never);
+      mockBcrypt.compare.mockResolvedValue(false as never);
+
+      await expect(login(fakeUser.email, "wrong")).rejects.toMatchObject({ statusCode: 401 });
+      expect(mockJwt.sign).not.toHaveBeenCalled();
+    });
+
+    it("유예 기간(30일)이 지났으면 없는 계정과 같은 401", async () => {
+      const deletedAt = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+      mockPrismaUser.findUnique.mockResolvedValue({ ...fakeUser, deletedAt } as never);
+      mockBcrypt.compare.mockResolvedValue(true as never);
+
+      await expect(login(fakeUser.email, "password123")).rejects.toMatchObject({
+        statusCode: 401,
+        message: "이메일 또는 비밀번호가 올바르지 않습니다.",
+      });
+      expect(mockJwt.sign).not.toHaveBeenCalled();
+    });
+  });
+
   describe("login()", () => {
     it("올바른 이메일/비밀번호로 토큰과 유저 정보를 반환해야 한다", async () => {
       // Arrange
@@ -184,6 +247,7 @@ describe("AuthService", () => {
 
       // Assert
       expect(result).toEqual({
+        kind: "login",
         accessToken: "fake.jwt.token",
         refreshToken: "fake.jwt.token",
         user: {
@@ -294,6 +358,13 @@ describe("AuthService", () => {
       await expect(refreshAccessToken("stale.refresh.token")).rejects.toThrow(
         "유효하지 않은 리프레시 토큰입니다.",
       );
+    });
+
+    it("탈퇴 유예 중인 계정이면 tokenVersion 이 같아도 401", async () => {
+      mockJwt.verify.mockReturnValue({ userId: fakeUser.id, tokenVersion: 0 } as never);
+      mockPrismaUser.findUnique.mockResolvedValue({ ...fakeUser, deletedAt: new Date() } as never);
+
+      await expect(refreshAccessToken("some.refresh.token")).rejects.toMatchObject({ statusCode: 401 });
     });
 
     it("유저가 존재하지 않으면 401 에러를 던져야 한다", async () => {
@@ -563,13 +634,14 @@ describe("AuthService — 비밀번호 변경·회원 탈퇴", () => {
 
     it("비밀번호가 없는 계정은 가입 이메일(대소문자·앞뒤 공백 무시)로 본인 확인 후 탈퇴한다", async () => {
       mockPrismaUser.findUnique.mockResolvedValue(socialUser as never);
-      vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: fakeUser.id }] as never);
-      vi.mocked(prisma.resume.findMany).mockResolvedValue([] as never);
+      mockPrismaUser.updateMany.mockResolvedValue({ count: 1 } as never);
 
       await deleteAccount(fakeUser.id, { email: " social@example.com " });
 
       expect(mockBcrypt.compare).not.toHaveBeenCalled();
-      expect(mockPrismaUser.delete).toHaveBeenCalledWith({ where: { id: fakeUser.id } });
+      expect(mockPrismaUser.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: fakeUser.id, deletedAt: null } }),
+      );
     });
 
     it("이메일이 다르거나 비밀번호만 보내면 400 이고 지우지 않는다", async () => {
@@ -580,7 +652,7 @@ describe("AuthService — 비밀번호 변경·회원 탈퇴", () => {
         message: "가입한 이메일이 일치하지 않습니다.",
       });
       await expect(deleteAccount(fakeUser.id, { password: "password1234" })).rejects.toMatchObject({ statusCode: 400 });
-      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(mockPrismaUser.updateMany).not.toHaveBeenCalled();
     });
 
     it("비밀번호가 있는 계정은 이메일로 탈퇴할 수 없다", async () => {
@@ -590,52 +662,47 @@ describe("AuthService — 비밀번호 변경·회원 탈퇴", () => {
         statusCode: 400,
         message: "비밀번호를 입력해주세요.",
       });
-      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(mockPrismaUser.updateMany).not.toHaveBeenCalled();
     });
   });
 
   describe("deleteAccount()", () => {
-    const FILE_URLS = [
-      "https://bucket.s3.ap-northeast-2.amazonaws.com/resumes/user-id-123/1-a.pdf",
-      "https://bucket.s3.ap-northeast-2.amazonaws.com/resumes/user-id-123/2-b.pdf",
-    ];
-
     const arrangeValidUser = () => {
       mockPrismaUser.findUnique.mockResolvedValue(fakeUser as never);
       mockBcrypt.compare.mockResolvedValue(true as never);
-      vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: fakeUser.id }] as never);
-      vi.mocked(prisma.resume.findMany).mockResolvedValue(FILE_URLS.map((fileUrl) => ({ fileUrl })) as never);
+      mockPrismaUser.updateMany.mockResolvedValue({ count: 1 } as never);
     };
 
-    it("사용자 행을 잠근 뒤 연결 데이터를 자식 → 부모 순서로 지우고, 커밋 뒤 이력서 파일을 정리한다", async () => {
+    it("바로 지우지 않고 30일 유예 상태로 바꾸며, 세션·휴대폰 번호·재설정 링크를 정리한다", async () => {
       arrangeValidUser();
+      vi.useFakeTimers({ now: new Date("2026-12-20T03:00:00.000Z"), toFake: ["Date"] });
+      try {
+        const result = await deleteAccount(fakeUser.id, { password: "password1234" });
 
-      await deleteAccount(fakeUser.id, { password: "password1234" });
-
-      const where = { where: { userId: fakeUser.id } };
-      expect(prisma.resume.findMany).toHaveBeenCalledWith({ ...where, select: { fileUrl: true } });
-      expect(prisma.aiAnalysis.deleteMany).toHaveBeenCalledWith(where);
-      expect(prisma.application.deleteMany).toHaveBeenCalledWith(where);
-      expect(prisma.study.deleteMany).toHaveBeenCalledWith(where);
-      expect(prisma.project.deleteMany).toHaveBeenCalledWith(where);
-      expect(prisma.resume.deleteMany).toHaveBeenCalledWith(where);
-      expect(mockPrismaUser.delete).toHaveBeenCalledWith({ where: { id: fakeUser.id } });
-
-      const order = (fn: unknown) => vi.mocked(fn as () => void).mock.invocationCallOrder[0]!;
-      const sequence = [
-        prisma.$queryRaw,
-        prisma.resume.findMany,
-        prisma.aiAnalysis.deleteMany,
-        prisma.application.deleteMany,
-        prisma.resume.deleteMany,
-        mockPrismaUser.delete,
-        mockRemoveResumeFiles,
-      ].map(order);
-      expect(sequence).toEqual([...sequence].sort((a, b) => a - b));
-      expect(mockRemoveResumeFiles).toHaveBeenCalledWith(FILE_URLS);
+        expect(mockPrismaUser.updateMany).toHaveBeenCalledWith({
+          where: { id: fakeUser.id, deletedAt: null },
+          data: {
+            deletedAt: new Date("2026-12-20T03:00:00.000Z"),
+            phone: null,
+            phoneVerificationCode: null,
+            phoneVerificationCodeExpiresAt: null,
+            phoneVerificationAttempts: 0,
+            passwordResetToken: null,
+            passwordResetTokenExpiresAt: null,
+            tokenVersion: { increment: 1 },
+          },
+        });
+        expect(result).toEqual({ deletionScheduledAt: new Date("2027-01-19T03:00:00.000Z") });
+      } finally {
+        vi.useRealTimers();
+      }
+      // 데이터·이력서 파일은 유예가 끝난 뒤 삭제 작업이 지운다
+      expect(mockPrismaUser.delete).not.toHaveBeenCalled();
+      expect(prisma.application.deleteMany).not.toHaveBeenCalled();
+      expect(mockRemoveResumeFiles).not.toHaveBeenCalled();
     });
 
-    it("비밀번호가 틀리면 400 이고 아무것도 지우지 않는다", async () => {
+    it("비밀번호가 틀리면 400 이고 아무것도 바꾸지 않는다", async () => {
       mockPrismaUser.findUnique.mockResolvedValue(fakeUser as never);
       mockBcrypt.compare.mockResolvedValue(false as never);
 
@@ -643,26 +710,107 @@ describe("AuthService — 비밀번호 변경·회원 탈퇴", () => {
         statusCode: 400,
         message: "비밀번호가 올바르지 않습니다.",
       });
-      expect(prisma.$transaction).not.toHaveBeenCalled();
-      expect(mockRemoveResumeFiles).not.toHaveBeenCalled();
+      expect(mockPrismaUser.updateMany).not.toHaveBeenCalled();
     });
 
-    it("잠글 사용자 행이 없으면(동시 탈퇴) 404 이고 지우지 않는다", async () => {
+    it("이미 탈퇴 신청했거나 없는 계정이면(동시 요청) 404", async () => {
       arrangeValidUser();
-      vi.mocked(prisma.$queryRaw).mockResolvedValue([] as never);
+      mockPrismaUser.updateMany.mockResolvedValue({ count: 0 } as never);
 
       await expect(deleteAccount(fakeUser.id, { password: "password1234" })).rejects.toMatchObject({ statusCode: 404 });
-      expect(prisma.aiAnalysis.deleteMany).not.toHaveBeenCalled();
-      expect(mockPrismaUser.delete).not.toHaveBeenCalled();
-      expect(mockRemoveResumeFiles).not.toHaveBeenCalled();
     });
 
-    it("DB 삭제가 실패하면 오류를 그대로 던지고 이력서 파일은 지우지 않는다", async () => {
+    it("DB 오류는 그대로 던진다", async () => {
       arrangeValidUser();
-      mockPrismaUser.delete.mockRejectedValue(new Error("db down"));
+      mockPrismaUser.updateMany.mockRejectedValue(new Error("db down"));
 
       await expect(deleteAccount(fakeUser.id, { password: "password1234" })).rejects.toThrow("db down");
-      expect(mockRemoveResumeFiles).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getRestoreInfo()·restoreAccount() — 탈퇴 유예 계정 복구", () => {
+    const deletedAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const validPayload = { userId: fakeUser.id, tokenVersion: 3 };
+
+    it("복구 확인 정보는 이메일과 삭제 예정 시각만 돌려준다", async () => {
+      mockJwt.verify.mockReturnValue(validPayload as never);
+      mockPrismaUser.findUnique.mockResolvedValue({ email: fakeUser.email, deletedAt, tokenVersion: 3 } as never);
+
+      await expect(getRestoreInfo("restore.token")).resolves.toEqual({
+        email: fakeUser.email,
+        deletionScheduledAt: new Date(deletedAt.getTime() + 30 * 24 * 60 * 60 * 1000),
+      });
+      expect(mockJwt.verify).toHaveBeenCalledWith(
+        "restore.token",
+        expect.anything(),
+        { audience: "careerhub-account-restore" },
+      );
+    });
+
+    it.each([
+      ["토큰 없음", undefined, null],
+      ["이미 복구된 계정", "t", { email: "a", deletedAt: null, tokenVersion: 3 }],
+      ["토큰 발급 뒤 tokenVersion 이 바뀜", "t", { email: "a", deletedAt, tokenVersion: 4 }],
+      ["유예 기간이 지남", "t", { email: "a", deletedAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000), tokenVersion: 3 }],
+    ])("복구 확인 정보: %s 이면 404", async (_name, token, user) => {
+      mockJwt.verify.mockReturnValue(validPayload as never);
+      mockPrismaUser.findUnique.mockResolvedValue(user as never);
+
+      await expect(getRestoreInfo(token)).rejects.toMatchObject({ statusCode: 404 });
+    });
+
+    it("위조·만료된 복구 토큰이면 404 이고 DB 를 조회하지 않는다", async () => {
+      mockJwt.verify.mockImplementation(() => {
+        throw new Error("jwt expired");
+      });
+
+      await expect(getRestoreInfo("expired")).rejects.toMatchObject({ statusCode: 404 });
+      expect(mockPrismaUser.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("복구는 사용자 행을 잠근 뒤 deletedAt 을 비우고 tokenVersion 을 올린 새 버전으로 토큰을 발급한다", async () => {
+      mockJwt.verify.mockReturnValue(validPayload as never);
+      mockJwt.sign.mockReturnValue("fresh.token" as never);
+      vi.mocked(prisma.$queryRaw).mockResolvedValue([{ deletedAt, tokenVersion: 3 }] as never);
+      mockPrismaUser.update.mockResolvedValue({ id: fakeUser.id, email: fakeUser.email, name: fakeUser.name, tokenVersion: 4 } as never);
+
+      const result = await restoreAccount("restore.token");
+
+      expect(mockPrismaUser.update).toHaveBeenCalledWith({
+        where: { id: fakeUser.id },
+        data: { deletedAt: null, tokenVersion: { increment: 1 } },
+        select: { id: true, email: true, name: true, tokenVersion: true },
+      });
+      const order = (fn: unknown) => vi.mocked(fn as () => void).mock.invocationCallOrder[0]!;
+      expect(order(prisma.$queryRaw)).toBeLessThan(order(mockPrismaUser.update));
+      expect(mockJwt.sign).toHaveBeenCalledWith(
+        { userId: fakeUser.id, tokenVersion: 4 },
+        process.env.JWT_REFRESH_SECRET,
+        { expiresIn: "30d" },
+      );
+      expect(result).toEqual({
+        accessToken: "fresh.token",
+        refreshToken: "fresh.token",
+        user: { id: fakeUser.id, email: fakeUser.email, name: fakeUser.name },
+      });
+    });
+
+    it.each([
+      ["잠근 행이 없음(삭제 작업이 먼저 지움)", []],
+      ["이미 복구됨(같은 토큰 재사용)", [{ deletedAt: null, tokenVersion: 3 }]],
+      ["tokenVersion 이 바뀜", [{ deletedAt, tokenVersion: 4 }]],
+      ["유예 기간이 지남", [{ deletedAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000), tokenVersion: 3 }]],
+    ])("복구: %s 이면 400 이고 바꾸지 않는다", async (_name, rows) => {
+      mockJwt.verify.mockReturnValue(validPayload as never);
+      vi.mocked(prisma.$queryRaw).mockResolvedValue(rows as never);
+
+      await expect(restoreAccount("restore.token")).rejects.toMatchObject({ statusCode: 400 });
+      expect(mockPrismaUser.update).not.toHaveBeenCalled();
+    });
+
+    it("복구 토큰이 없으면 400 이고 트랜잭션을 시작하지 않는다", async () => {
+      await expect(restoreAccount(undefined)).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
   });
 });

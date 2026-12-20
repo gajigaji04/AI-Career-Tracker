@@ -7,7 +7,8 @@ import { AppError } from "../../errors/AppError";
 import { logger } from "../../config/logger";
 import { PROVIDER_ENUM } from "../../config/oauth";
 import type { OAuthProviderKey } from "../../config/oauth";
-import { signTokens } from "../auth.service";
+import { PENDING_DELETION_EMAIL_MESSAGE, signTokens } from "../auth.service";
+import { isWithinGrace, signRestoreToken } from "../accountDeletion.service";
 import { currentConsentRows } from "../consent.service";
 import { OAuthProviderError, getOAuthAdapter } from "./providers";
 import type { OAuthProfile } from "./providers";
@@ -31,13 +32,17 @@ export type OAuthErrorCode =
   | "unavailable"
   | "provider_error"
   | "email_unverified"
-  | "already_linked";
+  | "already_linked"
+  // 탈퇴 유예 중인 계정과 같은 이메일이라 자동 연결하지 않음 (기존 계정으로 로그인해 복구하도록 안내)
+  | "pending_deletion";
 
 type Tokens = ReturnType<typeof signTokens>;
 
 export type OAuthCallbackResult =
   | { kind: "login"; tokens: Tokens }
   | { kind: "signup"; pendingToken: string }
+  // 연결된 계정이 탈퇴 유예 중: 로그인 대신 복구 확인으로 보낸다
+  | { kind: "restore"; restoreToken: string }
   | { kind: "error"; code: OAuthErrorCode };
 
 /** 인증 시작: 제공자 인증 주소와, 콜백에서 대조할 state 를 담은 서명 토큰(쿠키로 보관) */
@@ -81,28 +86,35 @@ const login = (user: { id: string; tokenVersion: number }): OAuthCallbackResult 
 const findLinkedUser = async (provider: OAuthProvider, providerAccountId: string) => {
   const account = await prisma.oAuthAccount.findUnique({
     where: { provider_providerAccountId: { provider, providerAccountId } },
-    select: { user: { select: { id: true, tokenVersion: true } } },
+    select: { user: { select: { id: true, tokenVersion: true, deletedAt: true } } },
   });
   return account?.user ?? null;
 };
 
 /**
  * 제공자 프로필로 로그인·자동 연결·가입 대기를 정한다.
- * 1) 이미 연결된 제공자 계정 → 로그인
+ * 1) 이미 연결된 제공자 계정 → 로그인 (탈퇴 유예 중이면 복구 확인, 유예가 지났으면 거부)
  * 2) 제공자가 확인한 이메일과 같은 기존 계정 → 연결 후 로그인 (확인되지 않은 이메일은 연결하지 않는다)
  * 3) 확인된 이메일이고 기존 계정 없음 → 가입 대기 (닉네임·약관 동의를 받아 완료)
+ * 2)·3) 에서 같은 이메일의 계정이 탈퇴 유예 중이면 연결·가입하지 않는다 (pending_deletion)
  */
 export const resolveProfile = async (provider: OAuthProvider, profile: OAuthProfile): Promise<OAuthCallbackResult> => {
   const linked = await findLinkedUser(provider, profile.providerAccountId);
-  if (linked) return login(linked);
+  if (linked) {
+    if (!linked.deletedAt) return login(linked);
+    if (!isWithinGrace(linked.deletedAt)) return { kind: "error", code: "pending_deletion" };
+    return { kind: "restore", restoreToken: signRestoreToken(linked) };
+  }
 
   if (!profile.email || !profile.emailVerified) return { kind: "error", code: "email_unverified" };
   const email = profile.email.trim();
 
   const existing = await prisma.user.findFirst({
     where: { email: { equals: email, mode: "insensitive" } },
-    select: { id: true, tokenVersion: true },
+    select: { id: true, tokenVersion: true, deletedAt: true },
   });
+
+  if (existing?.deletedAt) return { kind: "error", code: "pending_deletion" };
 
   if (existing) {
     try {
@@ -114,7 +126,7 @@ export const resolveProfile = async (provider: OAuthProvider, profile: OAuthProf
       // 같은 제공자 계정의 동시 콜백이 먼저 연결했으면 그대로 로그인,
       // 이 사용자에게 같은 제공자의 다른 계정이 이미 연결돼 있으면 거부
       const raced = await findLinkedUser(provider, profile.providerAccountId);
-      if (raced?.id === existing.id) return login(raced);
+      if (raced?.id === existing.id && !raced.deletedAt) return login(raced);
       return { kind: "error", code: "already_linked" };
     }
     return login(existing);
@@ -209,9 +221,9 @@ export const completeSignup = async (
   // 가입 대기 중에 같은 이메일로 다른 가입이 끝난 경우 (대소문자만 다른 이메일 포함)
   const existing = await prisma.user.findFirst({
     where: { email: { equals: pending.email, mode: "insensitive" } },
-    select: { id: true },
+    select: { id: true, deletedAt: true },
   });
-  if (existing) throw new AppError(SIGNUP_CONFLICT_MESSAGE, 409);
+  if (existing) throw new AppError(existing.deletedAt ? PENDING_DELETION_EMAIL_MESSAGE : SIGNUP_CONFLICT_MESSAGE, 409);
 
   try {
     const user = await prisma.user.create({

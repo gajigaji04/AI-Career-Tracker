@@ -1,7 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
-import { agreeConsents, changePassword, deleteAccount, getMe, updateProfile } from "../api/auth";
+import {
+  agreeConsents,
+  cancelRestore,
+  changePassword,
+  deleteAccount,
+  getMe,
+  getRestoreInfo,
+  restoreAccount,
+  updateProfile,
+} from "../api/auth";
 import type { Me } from "../api/auth";
 import type { ApiResponse } from "../types/api";
 import { getErrorMessage } from "../api/queryClient";
@@ -69,16 +78,61 @@ export const useChangePassword = () => {
   });
 };
 
-/** 회원 탈퇴. 성공하면 남은 캐시를 비우고 로그인 화면으로 보낸다 (오류 표시는 호출한 화면이 맡는다) */
+/**
+ * 회원 탈퇴 신청. 성공하면 남은 캐시를 비우고 로그인 화면으로 보내 삭제 예정일을 안내한다
+ * (오류 표시는 호출한 화면이 맡는다)
+ */
 export const useDeleteAccount = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
   return useMutation({
     mutationFn: deleteAccount,
-    onSuccess: () => {
+    onSuccess: (response) => {
       queryClient.clear();
-      navigate("/login", { replace: true, state: { accountDeleted: true } });
+      navigate("/login", {
+        replace: true,
+        state: { accountDeleted: true, deletionScheduledAt: response.data?.deletionScheduledAt },
+      });
+    },
+  });
+};
+
+export const RESTORE_INFO_QUERY_KEY = ["account-restore"] as const;
+
+/** 탈퇴 유예 계정 복구 확인 정보 (복구 확인 쿠키가 없거나 만료면 404 → 오류 화면) */
+export const useRestoreInfo = () =>
+  useQuery({
+    queryKey: RESTORE_INFO_QUERY_KEY,
+    queryFn: () => getRestoreInfo(),
+    retry: false,
+  });
+
+/** 계정 복구 후 로그인. 성공하면 me 를 다시 받아 GuestOnly 가 앱으로 보낸다 (오류 표시는 화면이 맡는다) */
+export const useRestoreAccount = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+
+  return useMutation({
+    mutationFn: () => restoreAccount(),
+    onSuccess: async () => {
+      queryClient.removeQueries({ queryKey: RESTORE_INFO_QUERY_KEY });
+      await queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
+      showToast("계정을 복구했습니다. 다시 오신 걸 환영해요.");
+    },
+  });
+};
+
+/** 복구하지 않고 돌아가기: 복구 확인 쿠키를 지우고 로그인 화면으로 (쿠키 삭제가 실패해도 10분 뒤 만료된다) */
+export const useCancelRestore = () => {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+
+  return useMutation({
+    mutationFn: () => cancelRestore(),
+    onSettled: () => {
+      queryClient.removeQueries({ queryKey: RESTORE_INFO_QUERY_KEY });
+      navigate("/login", { replace: true });
     },
   });
 };

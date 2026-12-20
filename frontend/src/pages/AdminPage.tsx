@@ -72,7 +72,13 @@ export default function AdminPage() {
                 </p>
 
                 <section className={styles.stats} aria-label="관리자 요약">
-                  <StatCard label="전체 가입자" value={data.users.total} unit="명" icon="user" />
+                  <StatCard
+                    label="전체 가입자"
+                    value={data.users.total}
+                    unit="명"
+                    icon="user"
+                    hint={`탈퇴 유예 중 ${data.users.pendingDeletion}명 제외`}
+                  />
                   <StatCard label="기간 내 신규 가입" value={data.users.newInPeriod} unit="명" icon="plus" tone="primary" />
                   <StatCard label="AI 호출" value={data.aiUsage.total} unit="회" icon="sparkles" tone="success" />
                   <StatCard

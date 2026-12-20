@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { AxiosError, AxiosHeaders } from "axios";
 import RegisterPage from "../pages/RegisterPage";
 import * as authApi from "../api/auth";
 
@@ -140,6 +141,27 @@ describe("RegisterPage - 유효성 검증", { timeout: SLOW_FORM_TIMEOUT }, () =
     expect(
       await screen.findByText("이미 사용 중인 이메일이거나 요청 처리 중 오류가 발생했습니다."),
     ).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("서버가 안내 메시지를 주면(탈퇴 처리 중인 계정의 이메일 등) 그 메시지를 보여 준다", async () => {
+    const message = "탈퇴 처리 중인 계정의 이메일입니다. 30일 안에 기존 계정으로 로그인하면 계정을 복구할 수 있습니다.";
+    vi.mocked(authApi.register).mockRejectedValue(
+      new AxiosError("error", "409", undefined, undefined, {
+        status: 409,
+        statusText: "",
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+        data: { success: false, message },
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    await fillValidForm(user);
+    await user.click(screen.getByRole("button", { name: "회원가입" }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 });

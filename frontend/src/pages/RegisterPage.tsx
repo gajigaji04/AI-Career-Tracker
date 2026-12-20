@@ -5,6 +5,7 @@ import { z } from "zod";
 import { Link, useNavigate } from "react-router-dom";
 
 import { register as registerUser } from "../api/auth";
+import { getErrorMessage } from "../api/queryClient";
 import type { ExperienceLevel } from "../types/auth";
 import { EXPERIENCE_LEVELS, JOB_TITLE_OPTIONS, PROFILE_STACK_MAX, YEARS_INPUT_LEVELS } from "../constants/profile";
 import AuthLayout from "../components/layouts/AuthLayout";
@@ -113,8 +114,9 @@ export default function RegisterPage() {
         agreePrivacy: true,
       });
       navigate("/login", { state: { registered: true } });
-    } catch {
-      setSubmitError("이미 사용 중인 이메일이거나 요청 처리 중 오류가 발생했습니다.");
+    } catch (error) {
+      // 서버 안내(중복 이메일·탈퇴 처리 중인 계정의 복구 안내 등)를 그대로 보여 준다
+      setSubmitError(getErrorMessage(error, "이미 사용 중인 이메일이거나 요청 처리 중 오류가 발생했습니다."));
     }
   };
 

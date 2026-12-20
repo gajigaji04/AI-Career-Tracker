@@ -32,6 +32,7 @@ const PublicJobDetailPage = lazy(() => import("../pages/PublicJobDetailPage"));
 const AdminPage = lazy(() => import("../pages/AdminPage"));
 const OAuthCallbackPage = lazy(() => import("../pages/OAuthCallbackPage"));
 const OAuthSignupPage = lazy(() => import("../pages/OAuthSignupPage"));
+const AccountRestorePage = lazy(() => import("../pages/AccountRestorePage"));
 
 const PageFallback = () => (
   <div
@@ -65,6 +66,8 @@ export const router = createBrowserRouter([
       // 소셜 로그인: 로그인 쿠키가 생겼으면 GuestOnly 가 앱으로 보내고, 아니면 안내·가입 화면을 보여 준다
       { path: "/oauth/callback", element: withSuspense(<OAuthCallbackPage />) },
       { path: "/oauth/signup", element: withSuspense(<OAuthSignupPage />) },
+      // 탈퇴 유예 계정 복구 확인: 복구하면 로그인 쿠키가 생겨 GuestOnly 가 앱으로 보낸다
+      { path: "/account/restore", element: withSuspense(<AccountRestorePage />) },
     ],
   },
   // 약관·개인정보처리방침 자리 표시 (로그인 없이 연다)
