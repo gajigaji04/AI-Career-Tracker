@@ -25,8 +25,9 @@
 | phoneVerificationAttempts | Int | 인증번호 검증 시도 횟수 (기본 0, 5회 도달 시 코드 폐기, 재발급 시 0) |
 | passwordResetToken | String? (unique) | 비밀번호 재설정 토큰 (1회용) |
 | passwordResetTokenExpiresAt | DateTime? | 재설정 토큰 만료 시각 (1시간) |
-| tokenVersion | Int | Refresh Token 버전 (기본 0). 로그아웃·비밀번호 재설정 시 +1 → 이전 Refresh Token 전부 무효 |
+| tokenVersion | Int | Refresh Token 버전 (기본 0). 로그아웃·비밀번호 재설정·탈퇴 신청·복구 시 +1 → 이전 Refresh Token 전부 무효 |
 | role | Enum | USER, ADMIN (기본 `USER`). 관리자 화면(`GET /admin/stats`) 접근 권한. 인증 때마다 DB 에서 읽으므로 바꾸면 바로 반영. API·화면으로는 바꿀 수 없고 운영자가 DB 에서 직접 변경 |
+| deletedAt | DateTime? (index) | 탈퇴 신청 시각. null 이면 정상 계정, 값이 있으면 30일 유예 중 (로그인하면 복구 확인, 지나면 삭제 작업이 계정을 지움) |
 | createdAt / updatedAt | DateTime | 생성일 / 수정일 |
 
 ---
@@ -337,4 +338,4 @@ User (1)
 └── AiAnalysis (N)
 ```
 
-- 기존 모델(`Study`·`Project`·`Application`·`Resume`·`AiAnalysis`)의 `User` FK 는 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴(`DELETE /auth/me`)는 FK 를 바꾸지 않고, 서비스에서 한 트랜잭션 안에 사용자 행을 `FOR UPDATE` 로 잠근 뒤 `AiAnalysis` → `Application`(단계 기록·면접 CASCADE) → `Study` → `Project` → `Resume`(분석 기록 CASCADE) → `User`(`JobPosting`·`JobFitAnalysis`·`ResumeAnalysis`·`AiUsage` CASCADE) 순서로 지웁니다. 이력서 S3 파일은 커밋 뒤에 지우고 실패는 로그로 남깁니다 ([API.md](./API.md#auth)).
+- 기존 모델(`Study`·`Project`·`Application`·`Resume`·`AiAnalysis`)의 `User` FK 는 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴(`DELETE /auth/me`)는 `deletedAt` 만 기록하고(30일 유예), 유예가 지난 계정을 지우는 삭제 작업(`accountDeletion.service.ts`)이 FK 를 바꾸지 않고 한 트랜잭션 안에 사용자 행을 `FOR UPDATE` 로 잠근 뒤 유예가 끝났는지 다시 확인하고 `AiAnalysis` → `Application`(단계 기록·면접 CASCADE) → `Study` → `Project` → `Resume`(분석 기록 CASCADE) → `User`(`JobPosting`·`JobFitAnalysis`·`ResumeAnalysis`·`AiUsage` CASCADE) 순서로 지웁니다. 이력서 S3 파일은 커밋 뒤에 지우고 실패는 로그로 남깁니다 ([API.md](./API.md#auth)).

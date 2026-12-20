@@ -34,6 +34,13 @@ const OAuthCallbackPage = lazy(() => import("../pages/OAuthCallbackPage"));
 const OAuthSignupPage = lazy(() => import("../pages/OAuthSignupPage"));
 const AccountRestorePage = lazy(() => import("../pages/AccountRestorePage"));
 
+// 개인정보처리방침 정식 본문 전, 지금 서버 동작과 맞춰 미리 알리는 항목
+const PRIVACY_NOTES = [
+  "회원 탈퇴를 신청하면 계정과 데이터를 30일 동안 보관한 뒤 모두 삭제합니다 (업로드한 이력서 파일 포함).",
+  "보관 기간 안에 다시 로그인하면 확인을 거쳐 계정을 복구할 수 있습니다.",
+  "휴대폰 번호는 탈퇴 신청 즉시 삭제하며, 복구해도 되돌아오지 않습니다.",
+];
+
 const PageFallback = () => (
   <div
     style={{
@@ -72,7 +79,10 @@ export const router = createBrowserRouter([
   },
   // 약관·개인정보처리방침 자리 표시 (로그인 없이 연다)
   { path: "/terms", element: withSuspense(<LegalPage title="이용약관" version={TERMS_VERSION} />) },
-  { path: "/privacy", element: withSuspense(<LegalPage title="개인정보처리방침" version={PRIVACY_VERSION} />) },
+  {
+    path: "/privacy",
+    element: withSuspense(<LegalPage title="개인정보처리방침" version={PRIVACY_VERSION} notes={PRIVACY_NOTES} />),
+  },
   // 공개 채용 공고: 로그인 없이 목록·검색·상세를 본다
   {
     element: <PublicLayout />,
