@@ -118,6 +118,65 @@ describe("AIPage - AI 결과 편집·삭제·공고 반영 (B4)", () => {
     expect(await screen.findByText("AI 원본 글입니다", { selector: "p" })).toBeInTheDocument();
   });
 
+  it("편집 이력 창에서 버전 목록을 보고, 확인을 거쳐 그 버전으로 되돌린다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(aiApi.getAiAnalyses).mockResolvedValue({
+      success: true,
+      data: [{ ...ANALYSIS, editedContent: "두 번째 고친 글", editedAt: "2026-12-02T05:00:00.000Z" }],
+      nextCursor: null,
+    } as never);
+    vi.mocked(aiApi.getAiAnalysisRevisions).mockResolvedValue({
+      success: true,
+      data: [
+        { id: "r-2", content: "두 번째 고친 글", createdAt: "2026-12-02T05:00:00.000Z" },
+        { id: "r-1", content: "첫 번째 고친 글", createdAt: "2026-12-01T04:30:00.000Z" },
+      ],
+      nextCursor: null,
+    } as never);
+    vi.mocked(aiApi.updateAiAnalysis).mockResolvedValue({
+      success: true,
+      data: { ...ANALYSIS, editedContent: "첫 번째 고친 글", editedAt: "2026-12-03T00:00:00.000Z" },
+    } as never);
+    renderPage();
+    await user.selectOptions(await screen.findByRole("combobox", { name: "지원 내역 선택" }), "app-1");
+    await user.click(await screen.findByRole("button", { name: /두 번째 고친 글/ }));
+
+    await user.click(screen.getByRole("button", { name: "편집 이력" }));
+    const dialog = await screen.findByRole("dialog", { name: "편집 이력" });
+    const list = await within(dialog).findByRole("list", { name: "편집 이력" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    // 한국 시간으로 표시 (05:00Z → 14:00)
+    expect(items[0]).toHaveTextContent("14:00");
+    expect(items[0]).toHaveTextContent("현재 편집본");
+    expect(within(items[0]!).getByRole("button", { name: "이 버전으로 되돌리기" })).toBeDisabled();
+    expect(vi.mocked(aiApi.getAiAnalysisRevisions).mock.calls[0]).toEqual(["an-1", { limit: 20 }]);
+
+    await user.click(within(items[1]!).getByRole("button", { name: "이 버전으로 되돌리기" }));
+    const confirm = await screen.findByRole("dialog", { name: "이 버전으로 되돌리기" });
+    expect(confirm).toHaveTextContent("13:30에 저장한 내용으로 편집본을 바꿀까요?");
+    expect(aiApi.updateAiAnalysis).not.toHaveBeenCalled();
+    await user.click(within(confirm).getByRole("button", { name: "되돌리기" }));
+
+    await waitFor(() => expect(aiApi.updateAiAnalysis).toHaveBeenCalledWith("an-1", "첫 번째 고친 글"));
+    expect(await screen.findByText("첫 번째 고친 글", { selector: "p" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("편집 이력이 없으면 안내하고, 불러오지 못하면 다시 시도할 수 있다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(aiApi.getAiAnalysisRevisions)
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValue({ success: true, data: [], nextCursor: null } as never);
+    await openFirstResult(user);
+
+    await user.click(screen.getByRole("button", { name: "편집 이력" }));
+    const dialog = await screen.findByRole("dialog", { name: "편집 이력" });
+    await user.click(await within(dialog).findByRole("button", { name: "다시 시도" }));
+
+    expect(await within(dialog).findByText("아직 편집 이력이 없습니다")).toBeInTheDocument();
+  });
+
   it("삭제는 확인창을 거친 뒤 실행하고, 결과 화면을 비운다", async () => {
     const user = userEvent.setup();
     vi.mocked(aiApi.deleteAiAnalysis).mockResolvedValue({ success: true, message: "삭제 완료" });

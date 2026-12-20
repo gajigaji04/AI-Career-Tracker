@@ -8,6 +8,7 @@ import {
   generateCoverLetter,
   generateInterviewQuestions,
   getAiAnalyses,
+  getAiAnalysisRevisions,
   getAiUsage,
   updateAiAnalysis,
 } from "../api/ai";
@@ -29,6 +30,15 @@ export const useAiUsage = () => {
 export const useAiAnalyses = (applicationId: string) =>
   useCursorList(["ai-analyses", applicationId], (query) => getAiAnalyses(applicationId, query), {}, {
     enabled: !!applicationId,
+  });
+
+/** AI 결과 편집 이력 키. 편집 저장·취소가 성공하면 무효화한다 */
+export const aiRevisionsKey = (analysisId: string) => ["ai-analysis-revisions", analysisId] as const;
+
+/** AI 결과 편집 이력 ("더 보기" 페이지네이션). 창을 열었을 때만 받는다 */
+export const useAiAnalysisRevisions = (analysisId: string, enabled: boolean) =>
+  useCursorList(aiRevisionsKey(analysisId), (query) => getAiAnalysisRevisions(analysisId, query), {}, {
+    enabled: enabled && !!analysisId,
   });
 
 export const useGenerateCoverLetter = () => {
@@ -80,8 +90,9 @@ export const useUpdateAiAnalysis = (applicationId: string) => {
   return useMutation({
     mutationFn: ({ id, editedContent }: { id: string; editedContent: string | null }) =>
       updateAiAnalysis(id, editedContent),
-    onSuccess: (_data, { editedContent }) => {
+    onSuccess: (_data, { id, editedContent }) => {
       queryClient.invalidateQueries({ queryKey: ["ai-analyses", applicationId] });
+      queryClient.invalidateQueries({ queryKey: aiRevisionsKey(id) });
       showToast(editedContent === null ? "편집을 취소했습니다." : "편집 내용을 저장했습니다.");
     },
     onError: (error) => {

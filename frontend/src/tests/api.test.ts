@@ -99,6 +99,7 @@ const CASES: Case[] = [
     { applicationId: "app1" },
   ],
   ["getAiAnalyses", () => aiApi.getAiAnalyses("app1"), "GET", "/ai/analyses/app1"],
+  ["getAiAnalysisRevisions", () => aiApi.getAiAnalysisRevisions("an1"), "GET", "/ai/analyses/an1/revisions"],
   ["startMockInterview", () => aiApi.startMockInterview("app1"), "POST", "/ai/mock-interviews", { applicationId: "app1" }],
   ["getMockInterviews", () => aiApi.getMockInterviews(), "GET", "/ai/mock-interviews"],
   ["getMockInterview", () => aiApi.getMockInterview("s1"), "GET", "/ai/mock-interviews/s1"],
