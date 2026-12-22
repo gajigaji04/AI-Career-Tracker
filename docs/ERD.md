@@ -2,6 +2,8 @@
 
 ![ERD](./images/erd.png)
 
+> 그림은 핵심 모델만 그린 요약도입니다. 전체 모델은 아래 표와 [README 의 ERD](../README.md#erd)를 봅니다.
+
 > 기준: `backend/src/prisma/schema.prisma`. 테이블·컬럼 이름은 Prisma 기본값 그대로(PascalCase 테이블, camelCase 컬럼)입니다.
 > 모든 `id` 는 UUID, 모든 사용자 데이터는 `userId` 로 소유자를 가집니다 (지원 내역에 딸린 단계 변경 기록·면접 일정은 지원 내역의 `userId` 로 확인).
 
@@ -61,10 +63,12 @@
 | description | String | 설명 |
 | githubUrl | String? | GitHub 주소 |
 | deployUrl | String? | 배포 주소 |
+| githubRepoId | String? | GitHub 저장소에서 가져온 프로젝트의 저장소 숫자 ID (문자열). 직접 만든 프로젝트는 null |
 | techStack | String[] | 기술 스택 (입력은 콤마 구분 문자열, 서버에서 배열로 변환) |
 | createdAt / updatedAt | DateTime | 생성일 / 수정일 |
 
 인덱스: `(userId, createdAt, id)` (목록: 등록일 최신순 cursor 페이지네이션)
+유니크: `(userId, githubRepoId)` — 같은 저장소는 한 번만 가져온다 (null 은 여러 개 허용)
 
 ---
 
@@ -334,6 +338,35 @@ AI 호출 시도 기록 (기능별 일일 한도 집계용). 외부 AI 호출을
 
 유일 제약: `(sessionId, seq)`
 
+---
+
+## PublicJobPosting
+
+로그인 없이 보는 공개 채용 공고. 사용자와 연결되지 않으며, 사용자가 직접 등록하는 `JobPosting` 과 별개입니다. 운영자가 가져오기 스크립트(`backend/scripts/import-public-jobs.ts`)로만 넣습니다.
+
+| Column | Type | Description |
+| --- | --- | --- |
+| id | String (PK) | 공고 ID |
+| sourceKey | String (unique) | 가져오기 중복 방지 키 (같은 키는 갱신, 새 키는 생성) |
+| source | Enum | SAMPLE (가상 회사 샘플), MANUAL (운영자 직접 등록) |
+| sourceName | String? | 출처 이름 |
+| sourceUpdatedAt | DateTime? | 출처 갱신일 |
+| companyName | String | 회사명 |
+| position | String | 직무명 |
+| url | String? | 원문 주소 (http/https) |
+| content | String | 공고 본문 (6,000자 이하) |
+| region | String? | 지역 |
+| employmentType | Enum? | FULL_TIME, CONTRACT, INTERN, PART_TIME, OTHER |
+| careerMin / careerMax | Int? | 경력 범위(년). `careerMax` 가 null 이면 상한 없음, 신입은 0~0 |
+| techStacks | String[] | 기술 스택 (기본 `[]`) |
+| deadlineAt | DateTime? | 마감일 |
+| isPublished | Boolean | 게시 여부 (기본 `true`). false 면 목록·상세에서 숨김 |
+| createdAt / updatedAt | DateTime | 생성일 / 수정일 |
+
+인덱스: `(isPublished, createdAt, id)` (목록: 최신순 cursor 페이지네이션), `(isPublished, deadlineAt)`
+
+---
+
 ## Relationships
 
 ```
@@ -341,12 +374,16 @@ User (1)
 ├── Study (N)
 ├── Project (N)
 ├── Application (N)
-│   └── AiAnalysis (N)   ← Application 삭제 시 함께 삭제 (CASCADE)
-│       └── AiAnalysisRevision (N) ← 편집 이력, AiAnalysis 삭제 시 함께 삭제 (CASCADE)
+│   ├── AiAnalysis (N)   ← Application 삭제 시 함께 삭제 (CASCADE)
+│   │   └── AiAnalysisRevision (N) ← 편집 이력, AiAnalysis 삭제 시 함께 삭제 (CASCADE)
+│   ├── ApplicationStatusHistory (N) ← 단계 변경 기록 (CASCADE)
+│   ├── Interview (N)    ← 면접 일정 (CASCADE)
+│   └── MockInterviewSession (N) ← 대상 지원 내역 (CASCADE)
 ├── JobPosting (N)
 │   ├── Application (0..N) ← JobPosting 삭제 시 연결만 해제 (SET NULL), 서비스에서 공고당 1건으로 제한
 │   └── JobFitAnalysis (N) ← JobPosting 삭제 시 함께 삭제 (CASCADE)
 ├── Resume (N)           ← (userId, version) unique
+│   └── ResumeAnalysis (N) ← Resume 삭제 시 함께 삭제 (CASCADE), 기준 공고(JobPosting) 삭제 시 연결만 해제 (SET NULL)
 ├── AiUsage (N)          ← 기능별 일일 한도 집계용 (CASCADE)
 ├── ReminderDispatch (N) ← 리마인더 발송 기록 (CASCADE, 유일 제약)
 ├── UserConsent (N)      ← 약관·방침 버전별 동의 기록 (CASCADE, (userId, type, version) 유일)
@@ -354,6 +391,8 @@ User (1)
 ├── MockInterviewSession (N) ← 모의 면접 세션 (CASCADE)
 │   └── MockInterviewTurn (N) ← 세션 삭제 시 함께 삭제 (CASCADE, (sessionId, seq) 유일)
 └── AiAnalysis (N)
+
+PublicJobPosting         ← 다른 모델과 관계 없음 (공개 데이터)
 ```
 
 - 기존 모델(`Study`·`Project`·`Application`·`Resume`·`AiAnalysis`)의 `User` FK 는 `onDelete` 미지정(기본 RESTRICT)입니다. 회원 탈퇴(`DELETE /auth/me`)는 `deletedAt` 만 기록하고(30일 유예), 유예가 지난 계정을 지우는 삭제 작업(`accountDeletion.service.ts`)이 FK 를 바꾸지 않고 한 트랜잭션 안에 사용자 행을 `FOR UPDATE` 로 잠근 뒤 유예가 끝났는지 다시 확인하고 `AiAnalysis`(편집 이력 CASCADE) → `Application`(단계 기록·면접 CASCADE) → `Study` → `Project` → `Resume`(분석 기록 CASCADE) → `User`(`JobPosting`·`JobFitAnalysis`·`ResumeAnalysis`·`AiUsage` CASCADE) 순서로 지웁니다. 이력서 S3 파일은 커밋 뒤에 지우고 실패는 로그로 남깁니다 ([API.md](./API.md#auth)).

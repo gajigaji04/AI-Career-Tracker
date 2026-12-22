@@ -106,6 +106,7 @@ vi.mock("../prisma/prisma", () => ({
     },
     oAuthAccount: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
       findMany: vi.fn(),
       create: vi.fn(),
       delete: vi.fn(),
@@ -123,6 +124,7 @@ vi.mock("../middlewares/rateLimit.middleware", () => ({
   authLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   aiLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   oauthLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+  githubLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 
 process.env.JWT_SECRET = "test-jwt-secret";
@@ -2344,5 +2346,50 @@ describe("GET /public-job-postings — 비로그인 공개 조회 (Phase 4)", ()
     expect(vi.mocked(prisma.publicJobPosting.findFirst).mock.calls[0]?.[0]).toMatchObject({
       where: { id: "missing-id", isPublished: true },
     });
+  });
+});
+
+describe("GitHub 저장소 가져오기 (P5-1)", () => {
+  const auth = () => [
+    `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUser.findUnique.mockResolvedValue(fakeUser as never);
+  });
+
+  it("인증 없이 부르면 401", async () => {
+    expect((await request(app).get("/github/repos")).status).toBe(401);
+    expect((await request(app).post("/github/repos/1296269/import")).status).toBe(401);
+  });
+
+  it("GET /github/repos 는 GitHub 계정이 연결되지 않았으면 connected: false 를 돌려준다", async () => {
+    vi.mocked(prisma.oAuthAccount.findFirst).mockResolvedValue(null);
+
+    const res = await request(app).get("/github/repos").set("Cookie", auth());
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ connected: false, login: null, repos: [] });
+    expect(vi.mocked(prisma.oAuthAccount.findFirst).mock.calls[0]?.[0]).toMatchObject({
+      where: { userId: fakeUser.id, provider: "GITHUB" },
+    });
+  });
+
+  it("POST /github/repos/:repoId/import 는 숫자가 아닌 저장소 ID 를 400 으로 막는다 (DB·GitHub 조회 없음)", async () => {
+    for (const bad of ["abc", "0", "12a", "-1", "1".repeat(21)]) {
+      const res = await request(app).post(`/github/repos/${bad}/import`).set("Cookie", auth());
+      expect(res.status).toBe(400);
+    }
+    expect(prisma.oAuthAccount.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("POST /github/repos/:repoId/import 는 GitHub 계정이 연결되지 않았으면 403", async () => {
+    vi.mocked(prisma.oAuthAccount.findFirst).mockResolvedValue(null);
+
+    const res = await request(app).post("/github/repos/1296269/import").set("Cookie", auth());
+
+    expect(res.status).toBe(403);
+    expect(res.body.message).toContain("GitHub 계정을 먼저 연결");
   });
 });

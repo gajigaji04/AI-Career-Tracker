@@ -17,6 +17,15 @@ export const oauthLimiter = rateLimit({
   message: { success: false, message: "요청이 너무 많습니다. 잠시 후 다시 시도해주세요." },
 });
 
+// GitHub 저장소 목록·가져오기. 서버 IP 기준 GitHub 공개 API 한도(토큰 없으면 시간당 60회)를 한 사용자가 다 쓰지 않게 막는다
+export const githubLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: "GitHub 요청이 너무 많습니다. 잠시 후 다시 시도해주세요." },
+});
+
 export const aiLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 20,

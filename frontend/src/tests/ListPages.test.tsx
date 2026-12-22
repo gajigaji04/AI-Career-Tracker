@@ -8,6 +8,7 @@ import ProjectsPage from "../pages/ProjectsPage";
 import { ToastProvider } from "../components/common/Toast";
 import * as studyApi from "../api/study";
 import * as projectApi from "../api/project";
+import * as githubApi from "../api/github";
 import type { Study } from "../api/study";
 import type { Project } from "../api/project";
 import { LIST_PAGE_SIZE } from "../hooks/useCursorList";
@@ -15,6 +16,7 @@ import { studyPeriodRange } from "../constants/study";
 
 vi.mock("../api/study");
 vi.mock("../api/project");
+vi.mock("../api/github");
 
 function renderWithProviders(ui: React.ReactNode) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -180,5 +182,19 @@ describe("ProjectsPage - 기술 스택 필터", () => {
     await waitFor(() =>
       expect(vi.mocked(projectApi.getProjects).mock.calls.at(-1)?.[0]).toEqual({ q: "career", limit: LIST_PAGE_SIZE }),
     );
+  });
+
+  it("'GitHub에서 가져오기' 를 누르면 가져오기 창을 열고 그때 저장소 목록을 요청한다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(githubApi.getGithubRepos).mockResolvedValue({ success: true, data: { connected: false, login: null, repos: [] } });
+    renderWithProviders(<ProjectsPage />);
+    await screen.findByText("Blog");
+    expect(githubApi.getGithubRepos).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "GitHub에서 가져오기" }));
+
+    expect(await screen.findByRole("dialog", { name: "GitHub에서 가져오기" })).toBeInTheDocument();
+    expect(await screen.findByText("GitHub 계정이 연결되어 있지 않습니다")).toBeInTheDocument();
+    expect(githubApi.getGithubRepos).toHaveBeenCalledTimes(1);
   });
 });

@@ -149,6 +149,9 @@ model Project {
   githubUrl   String?
   deployUrl   String?
 
+  // GitHub 저장소에서 가져온 프로젝트의 저장소 ID (GitHub 숫자 ID 를 문자열로). 직접 만든 프로젝트는 null
+  githubRepoId String?
+
   techStack   String[]
 
   createdAt   DateTime @default(now())
@@ -159,6 +162,8 @@ model Project {
 
   // 목록: 등록일 최신순 + id (cursor 페이지네이션 정렬 기준)
   @@index([userId, createdAt, id])
+  // 같은 저장소는 한 번만 가져온다 (null 은 여러 개 허용)
+  @@unique([userId, githubRepoId])
 }
 
 model Application {

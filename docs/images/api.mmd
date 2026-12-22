@@ -6,10 +6,22 @@ graph LR
         E3["GET /api-docs"]
     end
 
+    subgraph Admin["Admin /admin (관리자)"]
+        M1["GET /stats?days="]
+    end
+
+    subgraph PublicJobs["Public Job Postings /public-job-postings (로그인 불필요)"]
+        P1["GET ?q=&stack=&career="]
+        P2["GET /:id"]
+    end
+
     subgraph AI["AI /ai"]
         I1["POST /cover-letter"]
         I2["POST /interview-questions"]
         I3["GET /analyses/:applicationId"]
+        I4["PATCH · DELETE /analyses/:id · GET /:id/revisions"]
+        I5["GET · POST /mock-interviews · GET /:id · POST /:id/answers"]
+        I6["GET /usage"]
     end
 
     subgraph Resumes["Resumes /resumes"]
@@ -49,9 +61,17 @@ graph LR
         B2["GET · PATCH · DELETE /:id"]
     end
 
+    subgraph OAuth["소셜 로그인 /auth/oauth"]
+        O1["GET /providers"]
+        O2["GET /:provider · /:provider/callback"]
+        O3["GET /pending · POST /complete"]
+    end
+
     subgraph Auth["Auth /auth"]
         A1["POST /register · /login · /refresh · /logout"]
         A2["GET · PATCH · DELETE /me · PATCH /me/password"]
         A3["POST /forgot-password · /reset-password"]
         A4["POST /find-email/request · /find-email/verify"]
+        A5["GET · POST · DELETE /restore"]
+        A6["POST /me/consents · GET /me/export · GET · DELETE /me/oauth-accounts"]
     end
