@@ -22,6 +22,8 @@ Browser ──HTTPS──▶ Nginx (frontend 컨테이너, 443)
 - 프로세스 오류: `unhandledRejection`·`uncaughtException` 은 fatal 로그 + 오류 추적 후 graceful shutdown(종료 코드 1) → 컨테이너 재시작 정책이 다시 띄움
 - 인증: httpOnly 쿠키(Access 1시간 / Refresh 30일), Refresh 는 `tokenVersion` 으로 서버 측 무효화
 - 소셜 로그인: Google·GitHub·카카오 OAuth 2.0 인가 코드 흐름을 백엔드가 처리 (state 서명 쿠키 대조 → 토큰 교환·프로필 조회 → 같은 토큰 쿠키 발급). 제공자 어댑터는 `services/oauth/providers.ts`, 로컬·테스트는 가짜 제공자(`OAUTH_MOCK=true`, 운영 제외). 제공자 앱 콜백 주소는 `https://<도메인>/api/auth/oauth/<provider>/callback` (실제 제공자는 앱 등록 전, 미검증)
+- 정기 작업: 별도 작업 큐 없이 서버 프로세스 안 타이머로 탈퇴 유예(30일)가 지난 계정을 삭제 (시작 1분 뒤 한 번, 이후 하루 1번, `accountDeletion.service.ts`). D-1 리마인더(`reminder.service.ts`)는 발송 대상 조회·중복 방지까지만 있고 스케줄러와 실제 메일 발송은 연결 전
+- 공개 데이터: `/public-job-postings` 는 `authenticate` 없이 게시된 공고만 조회. 데이터는 운영자가 스크립트로 등록
 - 동시 요청: 공고로 지원 내역 만들기·적합도 분석 요청은 트랜잭션 안에서 공고 행을 `SELECT ... FOR UPDATE` 로 잠가 중복 생성을 막는다 (409)
 
 ## AI 호출
@@ -30,11 +32,13 @@ Browser ──HTTPS──▶ Nginx (frontend 컨테이너, 443)
 | --- | --- | --- |
 | 자기소개서·면접 질문 (`/ai`) | 지원 내역 + 프로젝트·학습 기록 5건 | `AiAnalysis` (텍스트, 누적) |
 | 공고 적합도 (`/job-postings/:id/fit-analyses`) | 공고 본문 + 프로필·프로젝트·학습 기록 5건 | `JobFitAnalysis` (점수·목록, PENDING → COMPLETED/FAILED) |
+| 이력서 분석 (`/resumes/:id/analyses`) | S3 이력서에서 뽑은 텍스트(최대 6,000자) + 선택한 공고 본문(최대 3,000자) | `ResumeAnalysis` (총평·목록, PENDING → COMPLETED/FAILED) |
+| 모의 면접 (`/ai/mock-interviews`) | 지원 내역(연결된 공고 본문 포함) + 프로필·프로젝트·학습 기록 + 이전 질문·답변 | `MockInterviewSession`·`MockInterviewTurn` (질문·답변·피드백·점수, 최대 5문항) |
 | 사용량 한도 (모든 AI 기능) | 기능별 하루 10회 (한국 시간 0시 초기화) | `AiUsage` (호출 시도별 행, 결과·토큰 수. 10분 넘은 PENDING 은 집계 제외) |
 
 - 적합도 분석은 지시문을 `system`, 공고·지원자 정보를 `user` 메시지의 구분 태그 안에 넣고 JSON 모드 응답을 Zod 로 검증한 뒤 저장한다
 - 요청 안에서 끝낸다(최대 약 50초, Nginx 60초 이내). 별도 작업 큐가 없으므로 서버가 중간에 내려가 `PENDING` 으로 남은 기록은 2분 뒤 조회·요청 시 `FAILED` 로 정리
-- AI 요청 제한은 IP 기준 1시간 20회 (자기소개서·면접 질문·적합도 공유)
+- AI 요청 제한은 IP 기준 1시간 20회 (자기소개서·면접 질문·적합도·이력서 분석·모의 면접 공유)
 
 ## 인프라
 
@@ -63,7 +67,7 @@ push → main               : deploy.yml — ci.yml 호출(같은 커밋) 통과
 ## 로컬 개발
 
 ```
-docker-compose.dev.yml (PostgreSQL 16) ◀── backend (npm run dev, :3000) ◀── frontend (Vite, :5173)
+docker-compose.dev.yml (PostgreSQL 16) ◀── backend (npm run dev:local, :3000) ◀── frontend (Vite, :5173)
 ```
 
 환경 변수는 `backend/.env.example`, `frontend/.env.example` 참고. 실행 절차는 README "실행 방법".

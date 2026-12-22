@@ -6,7 +6,7 @@
 
 - 경로는 Express 라우터 기준입니다. 배포 환경에서는 Nginx 가 `/api` 프리픽스를 벗겨서 전달하므로 외부 호출 시 `/api/auth/login` 처럼 붙입니다.
 - 인증이 필요한 API 는 httpOnly 쿠키(`accessToken`)로 인증합니다.
-- 모든 리소스는 로그인한 사용자 소유만 조회·수정·삭제할 수 있습니다. 다른 사용자의 리소스는 404 입니다.
+- 사용자 리소스는 로그인한 사용자 소유만 조회·수정·삭제할 수 있습니다. 다른 사용자의 리소스는 404 입니다. 공개 채용 공고(`/public-job-postings`)만 로그인 없이 조회합니다.
 
 ## Auth
 
@@ -81,7 +81,7 @@
 
 | 쿼리 | 설명 |
 | --- | --- |
-| `limit` | 한 페이지 개수 (1~50). **없으면 조건에 맞는 전체**를 돌려주고 `nextCursor` 는 `null` (대시보드·AI 화면이 전체 목록을 씀) |
+| `limit` | 한 페이지 개수 (1~50). **없으면 조건에 맞는 전체**를 돌려주고 `nextCursor` 는 `null` (AI·모의 면접 화면의 지원 내역 선택 목록이 씀) |
 | `cursor` | 이전 응답의 `nextCursor`. 그 다음 항목부터 반환 |
 | `q` | 부분 일치 검색 (대소문자 무시, 앞뒤 공백 제거, 100자 이하. 빈 값이면 검색하지 않음) |
 
@@ -178,6 +178,30 @@
 
 분석 입력: 공고 본문 + 프로필(jobTitle·experienceLevel·yearsOfExperience·interestedStack) + 최근 프로젝트 5건 + 최근 학습 기록 5건. 지시문은 system 메시지, 공고·지원자 정보는 user 메시지의 구분 태그 안에 데이터로만 넣습니다.
 
+## Public Job Posting (공개 채용 공고)
+
+로그인 없이 조회합니다. 게시된 공고(`isPublished`)만 나오고, 등록·수정 API 는 없습니다.
+
+| Method | URL | 설명 |
+| --- | --- | --- |
+| GET | /public-job-postings | 목록·검색 (등록일 최신순 → id 순, 본문 제외). 응답 `{ data, nextCursor }` |
+| GET | /public-job-postings/:id | 상세 (본문 `content`·`url`·출처 `sourceName`·`sourceUpdatedAt` 포함). 없거나 게시되지 않은 공고는 404 |
+
+| 쿼리 | 설명 |
+| --- | --- |
+| `limit` · `cursor` | 1~50. 다른 목록과 달리 `limit` 이 없으면 전체가 아니라 20건 |
+| `q` | 회사명·직무·본문 부분 일치 (대소문자 무시, 100자 이하) |
+| `region` | 지역 (정확히 일치, 50자 이하) |
+| `employmentType` | FULL_TIME, CONTRACT, INTERN, PART_TIME, OTHER |
+| `career` | `entry`(신입), `1-3`, `4-7`, `8+` — 공고의 경력 범위와 겹치면 포함. 경력 정보가 없는 공고는 제외 |
+| `stack` | 기술 스택. `?stack=React&stack=Node.js` 처럼 반복, 하나라도 일치하면 포함 (최대 10개) |
+| `closed` | `1` 이면 마감된 공고도 포함 (기본은 마감 전·마감일 없는 공고만) |
+| `deadlineSoon` | `1` 이면 오늘(한국 시간)부터 7일 안에 마감되는 공고만 (`closed` 보다 우선) |
+
+- 조건끼리는 모두 AND 입니다. 형식이 잘못된 값은 400 입니다.
+- `source` 가 `SAMPLE` 이면 가상 회사의 샘플 공고이고, `MANUAL` 은 운영자가 직접 등록한 공고입니다.
+- 등록은 운영자가 `backend` 에서 `npx ts-node scripts/import-public-jobs.ts <json 파일>` 로 합니다. `sourceKey` 가 같으면 갱신하고, 잘못된 행은 건너뛰고 사유를 출력합니다. 외부 사이트 크롤링은 하지 않습니다.
+
 ## Resume
 
 | Method | URL | 설명 |
@@ -201,18 +225,18 @@
 | --- | --- | --- | --- |
 | POST | /ai/cover-letter | 자기소개서 초안 생성 (`applicationId`) | 1시간 20회 |
 | POST | /ai/interview-questions | 예상 면접 질문 생성 (`applicationId`) | 1시간 20회 |
-- 자기소개서·면접 질문은 지원 내역에 공고가 연결되어 있으면 공고 본문을 반영해 만듭니다 (본인 공고만, 결과에 `jobPostingId` 저장). 연결이 없으면 공고 없이 만듭니다.
 | GET | /ai/analyses/:applicationId | 지원 건별 생성 이력 (최신순 → id 순, `cursor`·`limit` 지원) | |
 | PATCH | /ai/analyses/:id | 편집본 저장 (`editedContent`, 1~10,000자). `null` 이면 편집 취소 (원본 `content` 는 바뀌지 않음, 편집 이력은 남음). 저장할 때마다 편집 이력 1건 추가. 남의 결과는 404 | |
 | GET | /ai/analyses/:id/revisions | 편집 이력 (최신순 → id 순, `cursor`·`limit` 지원). 항목: `id`·`content`·`createdAt`. 남의 결과는 404 | |
 | DELETE | /ai/analyses/:id | AI 결과 삭제 (외부 호출 없음, 사용 한도 미차감) | |
-| POST | /ai/mock-interviews | 모의 면접 시작 (`applicationId`). 공고가 연결돼 있으면 공고 본문을 반영해 첫 질문 생성. AI 한도 1회 차감 | |
+| POST | /ai/mock-interviews | 모의 면접 시작 (`applicationId`). 공고가 연결돼 있으면 공고 본문을 반영해 첫 질문 생성. AI 한도 1회 차감 | 1시간 20회 |
 | GET | /ai/mock-interviews | 내 세션 목록 (최근 시작 순 → id 순, `cursor`·`limit` 지원, `limit` 생략 시 전체). 항목: `id`·`status`·`score`(끝난 세션의 종합 점수 0~100, 진행 중·점수 도입 전 세션은 null)·`applicationId`·`application { companyName, position }`·`questionCount`·`createdAt`·`updatedAt` (턴 본문 제외) | |
 | GET | /ai/mock-interviews/:id | 세션 조회 (`turns[]`: 질문·답변·피드백·`score`, 순번 `seq` 순, 세션 `score` 는 종합 점수). 남의 세션은 404 | |
-| POST | /ai/mock-interviews/:id/answers | 마지막 질문에 답변 (`answer`, 1~3,000자) → 피드백·점수(0~100)와 다음 질문 생성. 답변 1건당 AI 한도 1회 차감. 5번째 질문에 답하면 세션 `COMPLETED` + 종합 점수 저장. 끝난 세션·이미 답한 질문은 409. AI 실패·응답 형식 오류(점수 누락·범위 밖 포함)는 502 이고 답변은 저장되지 않아 다시 답할 수 있음 | |
+| POST | /ai/mock-interviews/:id/answers | 마지막 질문에 답변 (`answer`, 1~3,000자) → 피드백·점수(0~100)와 다음 질문 생성. 답변 1건당 AI 한도 1회 차감. 5번째 질문에 답하면 세션 `COMPLETED` + 종합 점수 저장. 끝난 세션·이미 답한 질문은 409. AI 실패·응답 형식 오류(점수 누락·범위 밖 포함)는 502 이고 답변은 저장되지 않아 다시 답할 수 있음 | 1시간 20회 |
 | GET | /ai/usage | 오늘의 기능별 사용량·남은 횟수 (`features[]`, `limit`, `resetsAt`) | |
 
-- 기능별 하루 10회 한도입니다 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 한도를 넘으면 429 를 돌려주고 AI 를 호출하지 않습니다. 공고 적합도·이력서 분석은 429 때 분석 기록이 FAILED 로 남고 안내 메시지가 `errorMessage` 에 들어갑니다.
+- 자기소개서·면접 질문은 지원 내역에 공고가 연결되어 있으면 공고 본문을 반영해 만듭니다 (본인 공고만, 결과에 `jobPostingId` 저장). 연결이 없으면 공고 없이 만듭니다.
+- 기능별 하루 10회 한도입니다 (자기소개서·면접 질문·공고 적합도·이력서 분석·모의 면접 각각, 한국 시간 0시 초기화). 한도를 넘으면 429 를 돌려주고 AI 를 호출하지 않습니다. 공고 적합도·이력서 분석은 429 때 분석 기록이 FAILED 로 남고 안내 메시지가 `errorMessage` 에 들어갑니다.
 - 호출을 시작한 요청은 실패해도 횟수에 포함되고, 한도 초과로 막힌 요청은 포함되지 않습니다. 서버가 AI 호출 도중 중단되어 10분 넘게 끝나지 않은 기록(PENDING)도 횟수에서 빠집니다.
 - `GET /ai/usage` 응답 예: `{ "success": true, "data": { "limit": 10, "resetsAt": "2026-12-02T15:00:00.000Z", "features": [{ "feature": "JOB_FIT", "used": 3, "remaining": 7 }] } }` (`resetsAt` 은 다음 한국 시간 0시).
 - 자기소개서·면접 질문은 프로필(희망 직무·경력 수준·관심 기술 스택)과 최근 프로젝트·학습 기록 5건씩을 반영합니다. 프로필이 비어 있으면 "미입력"으로 보냅니다.
@@ -264,7 +288,8 @@ UPDATE "User" SET role = 'ADMIN' WHERE email = '<관리자 이메일>';
 | 401 | 인증 필요·토큰 만료, 로그인 실패 |
 | 403 | 관리자 전용 API 를 일반 사용자가 호출 |
 | 404 | 리소스 없음 |
-| 409 | 이메일·휴대폰 번호 중복, 이력서 동시 업로드 충돌, 공고로 만든 지원 내역 중복, 같은 공고의 적합도 분석 진행 중 |
-| 429 | 요청 횟수 제한 초과 |
+| 409 | 이메일·휴대폰 번호 중복, 이력서 동시 업로드 충돌, 공고로 만든 지원 내역 중복, 같은 공고의 적합도 분석·같은 이력서의 AI 분석 진행 중, 끝난 모의 면접·이미 답한 질문에 답변 |
+| 422 | 이력서에서 텍스트를 뽑을 수 없음 (DOC, 스캔 이미지 PDF, 암호·손상 파일) |
+| 429 | 요청 횟수 제한 초과, AI 기능별 하루 한도 초과 |
 | 500 | 예상하지 못한 서버 오류 (본문에 `requestId`) |
-| 502 | AI(Groq) 응답 실패·타임아웃(25초), 적합도 분석 응답 형식 오류 |
+| 502 | AI(Groq) 응답 실패·타임아웃(25초), 적합도·이력서 분석·모의 면접 응답 형식 오류, 이력서 파일(S3) 읽기 실패 |

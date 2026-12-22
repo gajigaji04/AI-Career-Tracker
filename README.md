@@ -89,6 +89,12 @@
 - 분석 상태(진행 중·완료·실패)를 저장하고 화면에 표시. 같은 공고 중복 요청은 409, 중단된 분석은 2분 뒤 실패로 정리
 - 공고 본문은 외부 입력으로 보고 시스템 지시문과 분리 (아래 [핵심 기술 설명](#공고-본문은-신뢰하지-않는-데이터로-프롬프트를-구성) 참고)
 
+### 공개 채용 공고 (로그인 불필요)
+
+- `/jobs` 에서 공개 공고 목록·상세 조회, 랜딩 페이지에 최신 공고 표시
+- 회사명·직무·본문 검색과 지역·고용 형태·경력·기술 스택·마감 임박(7일)·마감 공고 포함 필터. 조건은 URL 에 남아 새로고침·공유해도 유지
+- 데이터는 크롤링 없이 운영자가 준비한 JSON 파일을 가져오기 스크립트(`backend/scripts/import-public-jobs.ts`)로 등록. 가상 회사의 샘플 공고는 상세 화면에 샘플임을 표시
+
 ### 캘린더
 
 - 지원일·공고 마감일·면접 일정(차수별)과 학습 기록, 아직 지원하지 않은 채용 공고의 마감일을 **월간 / 일간 / 연간**으로 보기
@@ -114,13 +120,20 @@
 - 생성 결과는 지원 건마다 누적 저장 (기존 결과를 덮어쓰지 않음, 지원 내역 삭제 시 함께 삭제)
 - 결과 편집 — AI 원본은 그대로 두고 편집본을 따로 저장. 저장할 때마다 편집 이력이 남아(최근 20개) 이전 버전을 보고 되돌릴 수 있음
 - 모의 면접 — 지원 내역을 고르면 AI 면접관이 질문하고 답변마다 피드백·점수(0~100)와 다음 질문 (최대 5문항, 끝나면 문항 평균 종합 점수). 지난 세션 목록에서 진행 중인 면접을 이어서 하거나 끝난 면접을 다시 보기
-- 기능별 하루 10회 한도 (자기소개서·면접 질문·공고 적합도·이력서 분석 각각, 한국 시간 0시 초기화). 화면에 오늘 남은 횟수를 표시하고, 한도를 넘으면 AI 를 호출하지 않고 안내합니다. 호출을 시작한 요청은 실패해도 횟수에 포함됩니다 (서버 중단으로 10분 넘게 끝나지 않은 호출만 제외)
+- 기능별 하루 10회 한도 (자기소개서·면접 질문·공고 적합도·이력서 분석·모의 면접 각각, 한국 시간 0시 초기화). 화면에 오늘 남은 횟수를 표시하고, 한도를 넘으면 AI 를 호출하지 않고 안내합니다. 호출을 시작한 요청은 실패해도 횟수에 포함됩니다 (서버 중단으로 10분 넘게 끝나지 않은 호출만 제외)
 
 ### 대시보드
 
 - 전체 지원 / 진행 중 / 면접 단계 / 최종 합격 지표 카드
 - 전형 단계별 분포 (차트 라이브러리 없이 CSS 막대로 구현)
+- 최근 7일 학습 시간 (날짜별 막대, 한국 시간 기준)
+- 지원 퍼널 — 지원 → 서류 통과 → 면접 → 최종 합격 누적 건수 (현재 단계 기준)
 - 학습 기록 · 프로젝트 건수, 최근 지원 5건
+
+### 마감일·면접 D-1 리마인더 (준비 중)
+
+- 프로필에서 수신 여부 설정 (기본 꺼짐). 내일 마감·면접 대상을 찾아 같은 일정에 한 번만 보내는 서버 코드까지 구현
+- 실제 메일 발송과 정기 실행(스케줄러)은 아직 연결하지 않아 메일이 가지 않습니다
 
 ### 관리자 화면
 
@@ -197,7 +210,7 @@
 | 인증 | JWT (Access / Refresh Token), bcrypt |
 | 검증 | Zod |
 | 파일 업로드 | Multer, AWS S3 |
-| 이메일 | Resend |
+| 이메일 / 문자 | Resend / Solapi |
 | AI | Groq (Llama 3.3 70B) |
 | 이력서 텍스트 추출 | unpdf (PDF), mammoth (DOCX) |
 | API 문서 | Swagger (swagger-jsdoc / swagger-ui-express) |
@@ -225,7 +238,7 @@
 
 | 분류 | 기술 |
 | --- | --- |
-| 테스트 | Vitest |
+| 테스트 | Vitest, Testing Library, Supertest, Playwright (E2E) |
 | 코드 품질 | ESLint, TypeScript strict mode |
 
 ---
@@ -265,11 +278,13 @@ AI_careerHub/
 │   ├── src/
 │   │   ├── api/            # axios 기반 API 클라이언트
 │   │   ├── components/     # 페이지별 / 공용 컴포넌트
+│   │   ├── constants/      # 라벨·선택지, 약관 버전
 │   │   ├── hooks/          # React Query 커스텀 훅
 │   │   ├── pages/          # 라우트 단위 페이지
 │   │   ├── routes/         # React Router 설정
 │   │   ├── tests/          # Vitest + Testing Library 테스트
-│   │   └── types/          # 공용 타입 정의
+│   │   ├── types/          # 공용 타입 정의
+│   │   └── utils/          # 날짜(한국 시간)·표시 형식 함수
 │   ├── nginx.conf
 │   ├── .env.example
 │   └── Dockerfile
@@ -285,11 +300,13 @@ AI_careerHub/
 │   │   ├── errors/          # 커스텀 에러 클래스
 │   │   ├── prisma/          # Prisma schema / migrations / client
 │   │   └── tests/           # Vitest 유닛 + 통합 테스트
+│   ├── scripts/             # 로컬 실행(dev:local), 공개 채용 공고 가져오기
 │   ├── .env.example
 │   └── Dockerfile
 │
+├── e2e/                      # Playwright E2E 테스트, 가짜 Groq 서버
 ├── docs/                     # ERD, API, 아키텍처, SSL 운영 문서
-├── scripts/                  # 운영 스크립트 (인증서 갱신)
+├── scripts/                  # 운영 스크립트 (이미지 배포·롤백, 인증서 갱신)
 ├── docker-compose.yml        # 배포용 컨테이너 구성
 ├── docker-compose.dev.yml    # 로컬 개발용 PostgreSQL
 ├── why.md                    # 설계 결정과 그 이유
@@ -314,6 +331,10 @@ erDiagram
     AI_ANALYSIS ||--o{ AI_ANALYSIS_REVISION : "편집 이력"
     APPLICATION ||--o{ APPLICATION_STATUS_HISTORY : "단계 변경 기록"
     APPLICATION ||--o{ INTERVIEW : "면접 일정"
+    USER ||--o{ MOCK_INTERVIEW_SESSION : "모의 면접"
+    APPLICATION ||--o{ MOCK_INTERVIEW_SESSION : "대상 지원 내역"
+    MOCK_INTERVIEW_SESSION ||--o{ MOCK_INTERVIEW_TURN : "질문·답변"
+    USER ||--o{ REMINDER_DISPATCH : "리마인더 발송 기록"
     USER ||--o{ JOB_POSTING : "등록"
     JOB_POSTING |o--o{ APPLICATION : "지원 내역 생성"
     JOB_POSTING ||--o{ JOB_FIT_ANALYSIS : "적합도 분석"
@@ -457,6 +478,45 @@ erDiagram
         string email
         datetime createdAt
     }
+    MOCK_INTERVIEW_SESSION {
+        string id PK
+        string userId FK
+        string applicationId FK
+        enum status
+        int score
+        datetime createdAt
+    }
+    MOCK_INTERVIEW_TURN {
+        string id PK
+        string sessionId FK
+        int seq
+        string question
+        string answer
+        string feedback
+        int score
+    }
+    REMINDER_DISPATCH {
+        string id PK
+        string userId FK
+        enum kind
+        string targetId
+        datetime targetAt
+    }
+    PUBLIC_JOB_POSTING {
+        string id PK
+        string sourceKey UK
+        enum source
+        string companyName
+        string position
+        string content
+        string region
+        enum employmentType
+        int careerMin
+        int careerMax
+        string_array techStacks
+        datetime deadlineAt
+        boolean isPublished
+    }
 ```
 
 - `RESUME` 는 `(userId, version)` 유니크 — 같은 사용자의 이력서 버전 중복 방지
@@ -469,6 +529,9 @@ erDiagram
 - `AI_USAGE → USER` 는 `ON DELETE CASCADE` — 기능별 일일 한도 집계용 호출 시도 기록, 회원 탈퇴 시 함께 삭제
 - `USER_CONSENT` 는 `(userId, type, version)` 유니크 + `→ USER` `ON DELETE CASCADE` — 약관(`TERMS`)·개인정보처리방침(`PRIVACY`) 버전별 동의 기록
 - `OAUTH_ACCOUNT` 는 `(provider, providerAccountId)`·`(userId, provider)` 유니크 + `→ USER` `ON DELETE CASCADE` — 제공자 계정 하나는 사용자 한 명에게만, 사용자는 제공자마다 하나만 연결
+- `MOCK_INTERVIEW_SESSION → USER`·`APPLICATION`, `MOCK_INTERVIEW_TURN → MOCK_INTERVIEW_SESSION` 은 `ON DELETE CASCADE`, 턴은 `(sessionId, seq)` 유니크
+- `REMINDER_DISPATCH` 는 `(userId, kind, targetId, targetAt)` 유니크 — 같은 일정에 두 번 보내지 않음
+- `PUBLIC_JOB_POSTING` 은 사용자와 연결되지 않는 공개 데이터 — 사용자가 직접 등록하는 `JOB_POSTING` 과 별개
 
 전체 컬럼 설명은 [docs/ERD.md](./docs/ERD.md) 참고.
 
@@ -524,6 +587,8 @@ erDiagram
 | GET / PATCH / DELETE | `/job-postings/:id` | 채용 공고 상세 / 수정 / 삭제 | ✓ |
 | POST | `/job-postings/:id/applications` | 공고로 지원 내역 생성 (공고당 1건) | ✓ |
 | GET / POST | `/job-postings/:id/fit-analyses` | AI 적합도 분석 기록 조회 / 분석 실행 | ✓ |
+| GET | `/public-job-postings` | 공개 채용 공고 목록·검색 (`cursor`·`limit`·`q`·`region`·`employmentType`·`career`·`stack`·`closed`·`deadlineSoon`) | ✗ |
+| GET | `/public-job-postings/:id` | 공개 채용 공고 상세 | ✗ |
 | POST | `/ai/cover-letter` | 자기소개서 초안 생성 | ✓ |
 | POST | `/ai/interview-questions` | 예상 면접 질문 생성 | ✓ |
 | GET | `/ai/analyses/:applicationId` | 지원 건별 AI 분석 이력 조회 | ✓ |
@@ -546,7 +611,7 @@ erDiagram
 | 404 | 리소스 없음 (다른 사용자의 리소스도 404) |
 | 409 | 이메일·휴대폰 번호 중복, 이력서 동시 업로드 충돌, 공고로 만든 지원 내역 중복, 같은 공고의 적합도 분석·같은 이력서의 AI 분석 진행 중 |
 | 422 | 이력서에서 텍스트를 뽑을 수 없음 (DOC, 스캔 이미지 PDF, 암호·손상 파일) |
-| 429 | 요청 횟수 제한 (인증 API 15분 10회, AI API 1시간 20회) |
+| 429 | 요청 횟수 제한 (인증 API 15분 10회, 소셜 로그인 15분 30회, AI API 1시간 20회), AI 기능별 하루 10회 한도 초과 |
 | 502 | AI(Groq) 응답 실패·타임아웃, 적합도·이력서 분석 응답 형식 오류, 이력서 파일(S3) 읽기 실패 |
 
 ---
@@ -712,7 +777,7 @@ httpOnly 쿠키는 JavaScript에서 접근 자체가 불가능하므로, 이력�
 
 ### AI 기능별 일일 한도 (사용자당 하루 10회)
 
-자기소개서·면접 질문·공고 적합도·이력서 분석을 기능마다 따로 하루 10회까지 쓸 수 있습니다 (한국 시간 0시 초기화).
+자기소개서·면접 질문·공고 적합도·이력서 분석·모의 면접을 기능마다 따로 하루 10회까지 쓸 수 있습니다 (한국 시간 0시 초기화). 모의 면접은 시작과 답변 제출이 각각 1회입니다.
 한도 확인과 사용량 기록은 외부 AI 호출 직전에 사용자 행을 `FOR UPDATE` 로 잠가 처리하므로, 동시에 요청해도 한도를 넘지 않습니다.
 호출을 시작한 요청은 실패해도 횟수에 포함하고, 한도 초과로 막힌 요청(429)은 포함하지 않습니다. 서버가 호출 도중 중단되어 10분 넘게 PENDING 에 머문 사용량 기록은 횟수에서 뺍니다(상태 값은 PENDING 으로 남습니다). 성공 응답의 토큰 사용량은 `AiUsage` 에 남기며, 응답에 없으면 null 입니다.
 
@@ -839,7 +904,7 @@ Vercel/Render 같은 더 쉬운 선택지가 있었지만, "배포해봤다"라�
 
 **아직 못한 것 (의도적으로 숨기지 않음)**:
 
-- 대시보드의 단계별 차트·최근 지원 5건은 아직 지원 내역 전체를 받아 화면에서 계산 — 데이터가 많아지면 서버 집계로 옮겨야 함 (AI 화면의 지원 내역 선택 목록도 전체 조회)
+- AI·모의 면접 화면의 지원 내역 선택 목록은 아직 전체를 조회 — 데이터가 많아지면 검색·페이지네이션이 필요함 (대시보드는 서버 집계와 최근 5건 조회로 바꿈)
 
 ---
 
@@ -857,7 +922,7 @@ Vercel/Render 같은 더 쉬운 선택지가 있었지만, "배포해봤다"라�
 | 계정 관리 | 비밀번호 변경·회원 탈퇴는 로그인 상태에서도 비밀번호를 다시 확인 (요청 제한 15분 10회) |
 | 계정 열거 방지 | 로그인 실패(계정 없음·비밀번호 불일치)는 같은 상태 코드·메시지·처리 시간으로 응답. 비밀번호 찾기·아이디 찾기도 등록 여부와 무관하게 동일 응답 |
 | 인증번호 | 5분 만료, 코드당 5회 시도 제한(동시 요청에도 원자적 차감), 상수 시간 비교, 운영 환경에서 인증번호 로그 미기록 |
-| 요청 제한 | 인증 API 15분 10회, AI API 1시간 20회 (IP 기준) |
+| 요청 제한 | 인증 API 15분 10회, 소셜 로그인 15분 30회, AI API 1시간 20회 (IP 기준) + AI 기능별 하루 10회 (사용자 기준) |
 | 파일 업로드 | 10MB 제한, mimetype 이 아닌 파일 시그니처로 PDF/DOC/DOCX 검증, S3 퍼블릭 차단 + 5분 서명 URL |
 | 컨테이너 | 백엔드 컨테이너 non-root(`node`) 실행 |
 | 의존성 | CI 에서 `npm audit --omit=dev --audit-level=high` 통과 필수 |
@@ -972,7 +1037,7 @@ flowchart TD
 > ⚠️ **현재 SSH 배포 단계는 동작하지 않습니다.** EC2 SSH 인바운드를 관리자 IP로 제한한 뒤 GitHub-hosted runner 가 접속할 수 없어,
 > 이미지 푸시 후 EC2 에서 수동으로 `docker compose pull && up -d` 를 실행합니다. SSH 대신 GitHub OIDC + AWS SSM Run Command 로 전환할 예정입니다.
 
-**브랜치 전략**: `feature/*`, `fix/*`, `chore/*`, `infra/*` 브랜치에서 작업 → PR 로 `dev` 에 머지 → 배포 시점에 `dev` → `main` PR. `main` 머지는 곧 자동 배포입니다.
+**브랜치 전략**: `feat/*`, `fix/*`, `chore/*`, `test/*` 등 작업별 브랜치에서 작업 → PR 로 `dev` 에 머지 → 배포 시점에 `dev` → `main` PR. `main` 머지는 곧 자동 배포입니다.
 
 **커밋 컨벤션**: `<type>: <설명>` 형태 (`feat:`, `fix:`, `chore:`, `docs:`)를 사용합니다.
 
@@ -994,7 +1059,7 @@ flowchart TD
 
 **개선할 점**
 
-- 프론트엔드는 API·훅 계층 커버리지를 80% 이상으로 강제하지만, 화면 단위 테스트는 로그인·회원가입·지원 현황 정도라 나머지 화면(학습 기록·프로젝트·이력서·AI)은 아직 비어 있습니다.
+- 프론트엔드는 API·훅 계층 커버리지를 80% 이상으로 강제하지만, 화면(`pages/`)은 핵심 화면 위주라 커버리지가 더 낮고 CI 기준도 걸려 있지 않습니다.
 - 모니터링이 사후 대응(`/health` 엔드포인트를 만들어둔 정도)에 머물러 있어서, 실제 알림 체계까지는 아직 못 붙였습니다.
 - 배포 파이프라인의 SSH 단계가 보안그룹 제한 이후 막혀 있어, 배포가 반자동 상태입니다.
 
@@ -1014,6 +1079,9 @@ flowchart TD
 - [x] 프론트엔드: 동시 401 시 토큰 갱신 요청 1회로 공유, 라우트 가드, API 응답 타입화, 커버리지 리포트
 - [x] 비밀번호 변경·회원 탈퇴
 - [x] 목록 조회 페이지네이션·검색·필터 (학습 기록·프로젝트·지원 현황)
+- [x] 핵심 흐름·소셜 로그인 E2E 테스트 (Playwright, CI 필수 단계)
+- [ ] D-1 리마인더 실제 메일 발송 (Resend 도메인 인증 + 스케줄러 연결)
+- [ ] 소셜 로그인 실제 제공자(Google·GitHub·카카오) 앱 등록과 연동 확인
 
 ---
 
