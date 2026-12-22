@@ -193,7 +193,7 @@
 
 | 분류 | 기술 |
 | --- | --- |
-| 언어 / 프레임워크 | Node.js, Express 5, TypeScript |
+| 언어 / 프레임워크 | Node.js 22, Express 5, TypeScript |
 | 인증 | JWT (Access / Refresh Token), bcrypt |
 | 검증 | Zod |
 | 파일 업로드 | Multer, AWS S3 |

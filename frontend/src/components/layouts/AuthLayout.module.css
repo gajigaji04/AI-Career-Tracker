@@ -38,7 +38,8 @@
   padding: var(--space-6) var(--space-5);
   font-size: var(--text-xs);
   text-align: center;
-  color: var(--color-text-subtle);
+  /* 회색 배경(--color-canvas) 위라 subtle(4.3:1)은 대비가 모자라 muted(5.6:1)를 쓴다 */
+  color: var(--color-text-muted);
 }
 
 @media (max-width: 480px) {
