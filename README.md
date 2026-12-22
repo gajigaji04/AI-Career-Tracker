@@ -2,8 +2,8 @@
 
 > AI를 활용한 개발자 취업 준비 및 커리어 관리 플랫폼
 
-🔗 **Live Demo**: https://aicareerhub-site.duckdns.org
-📘 **API 문서 (Swagger)**: https://aicareerhub-site.duckdns.org/api-docs
+🔗 **Live Demo**: 배포 점검 중 (화면은 [서비스 화면](#서비스-화면) 참고)
+📘 **API 문서**: [docs/API.md](./docs/API.md)
 
 ---
 
