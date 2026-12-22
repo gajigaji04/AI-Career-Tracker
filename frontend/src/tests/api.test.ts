@@ -12,6 +12,7 @@ import * as resumeApi from "../api/resume";
 import * as studyApi from "../api/study";
 import * as jobPostingApi from "../api/jobPosting";
 import * as oauthApi from "../api/oauth";
+import * as githubApi from "../api/github";
 
 // 각 API 함수가 올바른 메서드·경로·본문으로 요청하고, 응답 본문(response.data)을 그대로 돌려주는지 확인한다
 let requests: InternalAxiosRequestConfig[] = [];
@@ -162,6 +163,8 @@ const CASES: Case[] = [
   ],
   ["updateProject", () => projectApi.updateProject("p1", { title: "P2" }), "PATCH", "/projects/p1", { title: "P2" }],
   ["deleteProject", () => projectApi.deleteProject("p1"), "DELETE", "/projects/p1"],
+  ["getGithubRepos", () => githubApi.getGithubRepos(), "GET", "/github/repos"],
+  ["importGithubRepo", () => githubApi.importGithubRepo("1296269"), "POST", "/github/repos/1296269/import"],
   ["getResumes", () => resumeApi.getResumes(), "GET", "/resumes"],
   ["deleteResume", () => resumeApi.deleteResume("r1"), "DELETE", "/resumes/r1"],
   ["getResumeAnalyses", () => resumeApi.getResumeAnalyses("r1"), "GET", "/resumes/r1/analyses"],

@@ -10,6 +10,7 @@ import { flattenPages } from "../hooks/useCursorList";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import ProjectForm from "../components/projects/ProjectForm";
 import ProjectCard from "../components/projects/ProjectCard";
+import GithubImportModal from "../components/projects/GithubImportModal";
 import Modal from "../components/common/Modal";
 import Button from "../components/common/Button";
 import Card from "../components/common/Card";
@@ -36,6 +37,7 @@ export default function ProjectsPage() {
   const deleteProject = useDeleteProject();
 
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isGithubOpen, setIsGithubOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
 
@@ -56,9 +58,14 @@ export default function ProjectsPage() {
         title="프로젝트"
         description="진행한 프로젝트와 기술 스택을 정리하면 AI 도우미가 자소서·면접 준비에 활용합니다."
         actions={
-          <Button icon="plus" onClick={() => setIsAddOpen(true)}>
-            프로젝트 추가
-          </Button>
+          <>
+            <Button variant="secondary" icon="github" onClick={() => setIsGithubOpen(true)}>
+              GitHub에서 가져오기
+            </Button>
+            <Button icon="plus" onClick={() => setIsAddOpen(true)}>
+              프로젝트 추가
+            </Button>
+          </>
         }
       />
 
@@ -209,6 +216,8 @@ export default function ProjectsPage() {
           />
         )}
       </Modal>
+
+      <GithubImportModal isOpen={isGithubOpen} onClose={() => setIsGithubOpen(false)} />
     </div>
   );
 }
