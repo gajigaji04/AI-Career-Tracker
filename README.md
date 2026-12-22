@@ -164,6 +164,10 @@
 | --- | --- | --- |
 | ![지원 현황 표 보기](./docs/images/applications.png) | ![지원 현황 칸반 보기](./docs/images/applications-board.png) | ![AI 도우미](./docs/images/ai.png) |
 
+| 캘린더 | 채용 공고 | 모의 면접 |
+| --- | --- | --- |
+| ![캘린더 월간 보기](./docs/images/calendar.png) | ![채용 공고 목록](./docs/images/job-postings.png) | ![모의 면접](./docs/images/mock-interview.png) |
+
 | 이력서 관리 | 성공 Toast | 실패 Toast |
 | --- | --- | --- |
 | ![이력서 관리](./docs/images/resume.png) | ![성공 토스트](./docs/images/toast-success.png) | ![실패 토스트](./docs/images/toast-error.png) |
