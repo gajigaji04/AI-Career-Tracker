@@ -146,7 +146,7 @@
 
 ## 서비스 화면
 
-> 로컬 개발 환경에서 예시 계정·예시 데이터로 촬영한 화면입니다.
+> 로컬 개발 환경에서 예시 계정·예시 데이터로 촬영한 화면입니다. 채용 공고·모의 면접·Toast 화면은 촬영용 예시 응답을 사용했습니다 (실제 AI 결과가 아님).
 
 ### 랜딩 / 인증
 
@@ -286,6 +286,7 @@ AI_careerHub/
 │   │   ├── constants/      # 라벨·선택지, 약관 버전
 │   │   ├── hooks/          # React Query 커스텀 훅
 │   │   ├── pages/          # 라우트 단위 페이지
+│   │   ├── pwa/            # 서비스 워커 등록
 │   │   ├── routes/         # React Router 설정
 │   │   ├── tests/          # Vitest + Testing Library 테스트
 │   │   ├── types/          # 공용 타입 정의
@@ -545,10 +546,10 @@ erDiagram
 
 ## API 문서
 
-전체 API는 배포 환경에서 Swagger UI로 확인할 수 있습니다: **[/api-docs](https://aicareerhub-site.duckdns.org/api-docs)**
+전체 API는 [docs/API.md](./docs/API.md)에서 확인할 수 있습니다. 로컬에서 백엔드를 실행하면 Swagger UI(`http://localhost:3000/api-docs`)로도 볼 수 있습니다.
 
 > 아래 표의 URL은 Express 라우터 기준 경로입니다. 배포 환경에서는 Nginx가 `/api/` 프리픽스로 요청을 받아
-> 백엔드로 프록시하므로, 외부에서 호출할 때는 예를 들어 `/auth/login` → `https://aicareerhub-site.duckdns.org/api/auth/login`
+> 백엔드로 프록시하므로, 외부에서 호출할 때는 예를 들어 `/auth/login` → `https://<도메인>/api/auth/login`
 > 형태로 `/api`를 붙여야 합니다. 로컬 개발 서버(`http://localhost:3000`)에서는 프리픽스 없이 표의 경로 그대로 호출합니다.
 
 대표 엔드포인트:
@@ -1031,7 +1032,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A["push to main"] --> B["ci.yml 호출 (같은 커밋)<br/>backend · frontend 검사"]
+    A["push to main"] --> B["ci.yml 호출 (같은 커밋)<br/>backend · frontend · e2e 검사"]
     B -->|실패| STOP["배포 중단"]
     B -->|통과| F["Docker 로그인"]
     F --> G["이미지 빌드 & 푸시<br/>latest + 커밋 SHA 태그"]
@@ -1040,12 +1041,13 @@ flowchart TD
     J --> K["배포 완료"]
 ```
 
-배포는 같은 커밋으로 `ci.yml` 을 먼저 실행하고(배포 게이트), 의존성 취약점·타입 검사·lint·테스트·커버리지 기준·build 중 하나라도 실패하면 Docker 빌드/배포 단계로 넘어가지 않습니다.
+배포는 같은 커밋으로 `ci.yml` 을 먼저 실행하고(배포 게이트), 의존성 취약점·타입 검사·lint·테스트·커버리지 기준·build·E2E 중 하나라도 실패하면 Docker 빌드/배포 단계로 넘어가지 않습니다.
 
 이미지는 `latest` 와 커밋 SHA 두 태그로 푸시합니다. EC2 에서는 `scripts/deploy-image.sh <SHA>` 가 그 SHA 이미지를 받고 → 마이그레이션(`docker compose run --rm migrate`)을 적용한 뒤 → 컨테이너를 교체하고 `deploy-history.log` 에 기록합니다. 마이그레이션이 실패하면 컨테이너를 바꾸지 않습니다. 롤백은 `--list` 로 직전 SHA 를 확인해 `--rollback <SHA>` 로 실행합니다 (마이그레이션 없이 이미지만 되돌림, DB 는 되돌리지 않음).
 
-> ⚠️ **현재 SSH 배포 단계는 동작하지 않습니다.** EC2 SSH 인바운드를 관리자 IP로 제한한 뒤 GitHub-hosted runner 가 접속할 수 없어,
-> 이미지 푸시 후 EC2 에서 수동으로 `docker compose pull && up -d` 를 실행합니다. SSH 대신 GitHub OIDC + AWS SSM Run Command 로 전환할 예정입니다.
+> ⚠️ **현재 운영 배포는 보류 중입니다.** EC2 SSH 인바운드를 관리자 IP로 제한한 뒤 GitHub-hosted runner 가 접속할 수 없어,
+> CI 검사와 이미지 푸시까지는 통과하지만 EC2 전송 단계에서 실패합니다. 최신 변경은 아직 운영 서버에 반영되지 않았습니다.
+> 배포를 재개할 때 SSH 대신 GitHub OIDC + AWS SSM Run Command 로 전환할 예정입니다.
 
 **브랜치 전략**: `feat/*`, `fix/*`, `chore/*`, `test/*` 등 작업별 브랜치에서 작업 → PR 로 `dev` 에 머지 → 배포 시점에 `dev` → `main` PR. `main` 머지는 곧 자동 배포입니다.
 
@@ -1071,7 +1073,7 @@ flowchart TD
 
 - 프론트엔드는 API·훅 계층 커버리지를 80% 이상으로 강제하지만, 화면(`pages/`)은 핵심 화면 위주라 커버리지가 더 낮고 CI 기준도 걸려 있지 않습니다.
 - 모니터링이 사후 대응(`/health` 엔드포인트를 만들어둔 정도)에 머물러 있어서, 실제 알림 체계까지는 아직 못 붙였습니다.
-- 배포 파이프라인의 SSH 단계가 보안그룹 제한 이후 막혀 있어, 배포가 반자동 상태입니다.
+- 배포 파이프라인의 SSH 단계가 보안그룹 제한 이후 막혀 있어, 최신 버전의 운영 배포를 보류하고 있습니다.
 
 ---
 
@@ -1083,13 +1085,16 @@ flowchart TD
 - [x] 프론트엔드 코드 스플리팅 (라우트 단위 `React.lazy`)
 - [x] 로컬 개발 환경 (`docker-compose.dev.yml` + `.env.example`)
 - [x] API 입력 검증·인증 응답 정리, 인증번호 시도 제한, 이력서 업로드 정합성, graceful shutdown
-- [ ] CI 배포를 SSH 대신 GitHub OIDC + AWS SSM Run Command 로 전환
+- [ ] CI 배포를 SSH 대신 GitHub OIDC + AWS SSM Run Command 로 전환한 뒤 운영 배포·Live Demo 재개
 - [ ] UptimeRobot 등 외부 모니터링에 `/health` 엔드포인트 연결
 - [ ] 인증서 자동 갱신 정상 동작 여부 실제 검증 (`certbot renew --dry-run`) — [docs/SSL.md](docs/SSL.md)
 - [x] 프론트엔드: 동시 401 시 토큰 갱신 요청 1회로 공유, 라우트 가드, API 응답 타입화, 커버리지 리포트
 - [x] 비밀번호 변경·회원 탈퇴
 - [x] 목록 조회 페이지네이션·검색·필터 (학습 기록·프로젝트·지원 현황)
 - [x] 핵심 흐름·소셜 로그인 E2E 테스트 (Playwright, CI 필수 단계)
+- [x] PWA 설치·오프라인 안내
+- [x] GitHub 공개 저장소를 프로젝트로 가져오기
+- [x] 모의 면접 점수, AI 결과 편집 이력, 회원 탈퇴 30일 유예·복구
 - [ ] D-1 리마인더 실제 메일 발송 (Resend 도메인 인증 + 스케줄러 연결)
 - [ ] 소셜 로그인 실제 제공자(Google·GitHub·카카오) 앱 등록과 연동 확인
 
@@ -1103,7 +1108,7 @@ flowchart TD
 
 ## 라이선스
 
-> TODO: 라이선스 파일 없음. 공개 포트폴리오 목적이라면 MIT 권장.
+별도의 라이선스를 지정하지 않았습니다.
 
 ---
 
