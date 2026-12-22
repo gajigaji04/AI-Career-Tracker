@@ -4,7 +4,8 @@
  * backend/.env 에는 운영 값이 있을 수 있으므로 쓰지 않는다 (scripts/dev-local.js 와 같은 방식).
  * - dotenv 가 읽을 파일을 .env.example 로 바꾸고 (DOTENV_CONFIG_PATH),
  * - Prisma Client 가 backend/.env 를 따로 읽어도 덮어쓰지 않도록 .env.example 의 키(주석 처리된 선택 키 포함)를 전부 먼저 채운다.
- * - DB 는 E2E_DATABASE_URL (localhost 만 허용, playwright.config.ts 에서 확인), AI 는 가짜 Groq 서버.
+ * - DB 는 E2E_DATABASE_URL (localhost 만 허용, playwright.config.ts 에서 확인), AI 는 가짜 Groq 서버,
+ *   소셜 로그인은 가짜 제공자(OAUTH_MOCK).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -35,6 +36,9 @@ const env = {
   DATABASE_URL: process.env.E2E_DATABASE_URL,
   ALLOWED_ORIGIN: process.env.E2E_WEB_ORIGIN,
   FRONTEND_URL: process.env.E2E_WEB_ORIGIN,
+  // 소셜 로그인은 가짜 제공자로 (실제 제공자 키가 있어도 쓰지 않는다). 콜백은 E2E 백엔드 포트로 돌아온다
+  OAUTH_MOCK: "true",
+  OAUTH_REDIRECT_BASE_URL: `http://localhost:${process.env.E2E_API_PORT}`,
   GROQ_API_KEY: "e2e-dummy-key",
   GROQ_BASE_URL: process.env.E2E_GROQ_URL,
   RESEND_API_KEY: "re_dummy",

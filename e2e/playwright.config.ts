@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * 핵심 흐름 E2E. 가짜 Groq 서버 → 백엔드(빌드 후 실행) → 프론트(Vite) 를 띄우고 브라우저로 확인한다.
+ * 핵심 흐름·소셜 로그인 E2E. 가짜 Groq 서버 → 백엔드(빌드 후 실행, 가짜 소셜 제공자) → 프론트(Vite) 를 띄우고 브라우저로 확인한다.
  * 개발 서버(3000/5173)와 겹치지 않게 별도 포트를 쓰고, 이미 떠 있는 서버는 재사용하지 않는다.
  *
  * 필요한 환경 변수
@@ -24,6 +24,7 @@ if (!["localhost", "127.0.0.1"].includes(dbHost)) {
 const webOrigin = `http://localhost:${WEB_PORT}`;
 const groqUrl = `http://127.0.0.1:${GROQ_PORT}`;
 process.env.E2E_MOCK_GROQ_URL = groqUrl;
+process.env.E2E_API_URL = `http://localhost:${API_PORT}`;
 
 export default defineConfig({
   testDir: "./tests",
