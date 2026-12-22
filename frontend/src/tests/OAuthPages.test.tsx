@@ -46,7 +46,8 @@ describe("OAuthSignupPage — 소셜 가입 완료 (D2)", () => {
 
     expect(await screen.findByText("new@example.com")).toBeInTheDocument();
     expect(screen.getByText("GitHub")).toBeInTheDocument();
-    expect(screen.getByLabelText("이름")).toHaveValue("새사용자");
+    // 이름은 가입 대기 정보를 받은 뒤 effect 의 reset 으로 채워지므로, 화면이 뜬 직후가 아니라 채워질 때까지 기다린다
+    await waitFor(() => expect(screen.getByLabelText("이름")).toHaveValue("새사용자"));
   });
 
   it("닉네임·필수 동의가 없으면 요청하지 않는다", async () => {
@@ -72,6 +73,8 @@ describe("OAuthSignupPage — 소셜 가입 완료 (D2)", () => {
     const queryClient = renderPage(<OAuthSignupPage />);
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
+    // 미리 채우기(reset)가 입력 뒤에 오면 닉네임·동의가 지워지므로 이름이 채워진 뒤에 입력한다
+    await waitFor(() => expect(screen.getByLabelText("이름")).toHaveValue("새사용자"));
     await user.type(await screen.findByLabelText("닉네임"), "새닉");
     await user.click(screen.getByLabelText("[필수] 이용약관에 동의합니다"));
     await user.click(screen.getByLabelText("[필수] 개인정보처리방침에 동의합니다"));
