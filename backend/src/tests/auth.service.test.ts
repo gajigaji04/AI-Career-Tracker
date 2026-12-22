@@ -60,6 +60,10 @@ const mockPrismaUser = vi.mocked(prisma.user);
 const mockBcrypt = vi.mocked(bcrypt);
 const mockJwt = vi.mocked(jwt);
 
+// CI 에는 .env 가 없으므로 서명 키를 직접 지정한다 (복구 토큰 키는 JWT_SECRET 에서 파생)
+process.env.JWT_SECRET = "test-jwt-secret";
+process.env.JWT_REFRESH_SECRET = "test-jwt-refresh-secret";
+
 // ─── 테스트에서 재사용할 더미 데이터 ─────────────────────────────────────────
 const fakeUser = {
   id: "user-id-123",
