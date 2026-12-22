@@ -121,6 +121,17 @@
 | PATCH | /projects/:id | 부분 수정 (허용 필드: title, description, githubUrl, deployUrl, techStack · githubUrl·deployUrl 을 빈 문자열이나 `null` 로 보내면 지움) |
 | DELETE | /projects/:id | 삭제 |
 
+## GitHub (저장소 가져오기)
+
+프로필에 연결된 GitHub 계정(소셜 로그인 연결)의 **공개 저장소**만 다룹니다. 소셜 로그인 권한(`read:user user:email`)을 늘리지 않고 GitHub 사용자 토큰도 저장하지 않으며, 서버가 GitHub 공개 API 로 조회합니다. 서버 토큰 `GITHUB_API_TOKEN`(선택)이 있으면 GitHub 요청 한도가 시간당 60 → 5,000 회로 늘어납니다. 두 API 모두 15분 20회 제한이 있습니다.
+
+| Method | URL | 설명 |
+| --- | --- | --- |
+| GET | /github/repos | 연결된 GitHub 계정의 공개 저장소 (최근 업데이트순, 최대 100개). 응답 `{ connected, login, repos[] }` — 연결이 없으면 `connected: false`, `repos: []`. 저장소마다 `id`(문자열)·`name`·`fullName`·`description`·`htmlUrl`·`language`·`topics`·`stars`·`fork`·`archived`·`updatedAt`·`importedProjectId`(이미 가져왔으면 프로젝트 id) |
+| POST | /github/repos/:repoId/import | 저장소를 프로젝트로 가져오기 → 201 + 만든 프로젝트. 서버가 저장소를 다시 조회해 연결된 계정의 공개 저장소인지 확인합니다. 제목 = 저장소 이름, 설명 = 저장소 설명(없으면 안내 문구), `githubUrl`, `deployUrl` = homepage(http·https 일 때), `techStack` = 언어(코드 양 순) + 토픽 (최대 10개), `githubRepoId` 저장 |
+
+오류: 저장소 ID 형식 오류 400 · GitHub 계정 미연결 403 · 연결된 계정의 공개 저장소가 아님 403 · 저장소 없음 404 · 연결된 GitHub 계정을 찾을 수 없음 404 · 이미 가져온 저장소 409 (사용자 행을 잠근 뒤 확인 + `(userId, githubRepoId)` 유니크) · GitHub 연결 실패 502 · GitHub 요청 한도 초과 503
+
 ## Application
 
 | Method | URL | 설명 |

@@ -61,10 +61,12 @@
 | description | String | 설명 |
 | githubUrl | String? | GitHub 주소 |
 | deployUrl | String? | 배포 주소 |
+| githubRepoId | String? | GitHub 저장소에서 가져온 프로젝트의 저장소 숫자 ID (문자열). 직접 만든 프로젝트는 null |
 | techStack | String[] | 기술 스택 (입력은 콤마 구분 문자열, 서버에서 배열로 변환) |
 | createdAt / updatedAt | DateTime | 생성일 / 수정일 |
 
 인덱스: `(userId, createdAt, id)` (목록: 등록일 최신순 cursor 페이지네이션)
+유니크: `(userId, githubRepoId)` — 같은 저장소는 한 번만 가져온다 (null 은 여러 개 허용)
 
 ---
 
