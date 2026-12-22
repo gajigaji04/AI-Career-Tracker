@@ -317,7 +317,7 @@ describe("ProfilePage — 회원 탈퇴", () => {
     renderWithLogin();
 
     const dialog = await openDialog(user);
-    expect(dialog).toHaveTextContent("demo@example.com 계정과 모든 데이터가 삭제됩니다.");
+    expect(dialog).toHaveTextContent("demo@example.com 계정과 모든 데이터가 30일 뒤 삭제됩니다. 등록한 휴대폰 번호는 바로 지워집니다.");
     await user.click(screen.getByRole("button", { name: "탈퇴" }));
 
     expect(await screen.findByText("비밀번호를 입력해주세요.")).toBeInTheDocument();
@@ -349,9 +349,13 @@ describe("ProfilePage — 회원 탈퇴", () => {
     expect(screen.getByLabelText("비밀번호 확인")).toHaveValue("");
   });
 
-  it("탈퇴하면 캐시를 비우고 로그인 화면으로 이동한다", async () => {
+  it("탈퇴를 신청하면 캐시를 비우고 로그인 화면으로 이동한다", async () => {
     const user = userEvent.setup();
-    vi.mocked(authApi.deleteAccount).mockResolvedValue({ success: true, message: "회원 탈퇴가 완료되었습니다." });
+    vi.mocked(authApi.deleteAccount).mockResolvedValue({
+      success: true,
+      message: "탈퇴 신청이 완료되었습니다.",
+      data: { deletionScheduledAt: "2027-01-19T03:00:00.000Z" },
+    });
     const queryClient = renderWithLogin();
 
     await openDialog(user);
@@ -465,7 +469,11 @@ describe("ProfilePage — 소셜 로그인 (D2)", () => {
   it("비밀번호가 없는 계정은 가입 이메일로 탈퇴를 확인한다", async () => {
     const user = userEvent.setup();
     vi.mocked(authApi.getMe).mockResolvedValue(ok(SOCIAL_ME));
-    vi.mocked(authApi.deleteAccount).mockResolvedValue({ success: true, message: "회원 탈퇴가 완료되었습니다." });
+    vi.mocked(authApi.deleteAccount).mockResolvedValue({
+      success: true,
+      message: "탈퇴 신청이 완료되었습니다.",
+      data: { deletionScheduledAt: "2027-01-19T03:00:00.000Z" },
+    });
     renderWithLogin();
 
     await user.click(await screen.findByRole("button", { name: "회원 탈퇴" }));

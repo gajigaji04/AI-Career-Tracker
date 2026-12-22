@@ -13,6 +13,7 @@ vi.mock("../prisma/prisma", () => ({
       count: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
       delete: vi.fn(),
     },
     aiAnalysis: {
@@ -20,6 +21,12 @@ vi.mock("../prisma/prisma", () => ({
       findFirst: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
+    },
+    aiAnalysisRevision: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      deleteMany: vi.fn(),
     },
     aiUsage: {
       groupBy: vi.fn(),
@@ -529,14 +536,19 @@ describe("AI 결과 편집·삭제 라우트 (B4)", () => {
     `accessToken=${jwt.sign({ userId: fakeUser.id }, process.env.JWT_SECRET!, { expiresIn: "1h" })}`,
   ];
   const mockAi = () => vi.mocked(prisma.aiAnalysis);
+  const mockRevision = () => vi.mocked(prisma.aiAnalysisRevision);
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockUser.findUnique.mockResolvedValue(fakeUser as never);
+    vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: typeof prisma) => unknown) =>
+      fn(prisma)) as never);
   });
 
-  it("PATCH /ai/analyses/:id 는 편집본을 저장한다", async () => {
-    mockAi().findFirst.mockResolvedValue({ id: "an-1", userId: fakeUser.id } as never);
+  it("PATCH /ai/analyses/:id 는 편집본을 저장하고 이력을 남긴다", async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: "an-1" }] as never);
+    mockRevision().findFirst.mockResolvedValue(null);
+    mockRevision().findMany.mockResolvedValue([]);
     mockAi().update.mockResolvedValue({ id: "an-1", content: "원본", editedContent: "고친 글" } as never);
 
     const res = await request(app)
@@ -547,6 +559,35 @@ describe("AI 결과 편집·삭제 라우트 (B4)", () => {
     expect(res.status).toBe(200);
     expect(res.body.data.editedContent).toBe("고친 글");
     expect(mockAi().update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "an-1" } }));
+    expect(mockRevision().create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ analysisId: "an-1", content: "고친 글" }),
+    });
+  });
+
+  it("GET /ai/analyses/:id/revisions 는 편집 이력을 { data, nextCursor } 로 돌려주고, 남의 결과는 404, 잘못된 limit 은 400", async () => {
+    mockAi().findFirst.mockResolvedValueOnce({ id: "an-1" } as never);
+    mockRevision().findMany.mockResolvedValue([
+      { id: "r-1", content: "고친 글", createdAt: new Date("2026-12-21T01:00:00Z") },
+    ] as never);
+
+    const ok = await request(app).get("/ai/analyses/an-1/revisions?limit=20").set("Cookie", auth());
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({
+      success: true,
+      data: [{ id: "r-1", content: "고친 글", createdAt: "2026-12-21T01:00:00.000Z" }],
+      nextCursor: null,
+    });
+    expect(mockAi().findFirst).toHaveBeenCalledWith({ where: { id: "an-1", userId: fakeUser.id }, select: { id: true } });
+
+    mockAi().findFirst.mockResolvedValueOnce(null);
+    const missing = await request(app).get("/ai/analyses/other/revisions").set("Cookie", auth());
+    expect(missing.status).toBe(404);
+
+    const bad = await request(app).get("/ai/analyses/an-1/revisions?limit=0").set("Cookie", auth());
+    expect(bad.status).toBe(400);
+
+    const noAuth = await request(app).get("/ai/analyses/an-1/revisions");
+    expect(noAuth.status).toBe(401);
   });
 
   it.each([
@@ -561,7 +602,7 @@ describe("AI 결과 편집·삭제 라우트 (B4)", () => {
   });
 
   it("PATCH 로 남의(없는) 결과를 고치면 404", async () => {
-    mockAi().findFirst.mockResolvedValue(null);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([] as never);
 
     const res = await request(app)
       .patch("/ai/analyses/other")
@@ -706,15 +747,18 @@ describe("DELETE /auth/me — 회원 탈퇴", () => {
     expect(mockUser.delete).not.toHaveBeenCalled();
   });
 
-  it("비밀번호가 맞으면 계정을 지우고 토큰 쿠키를 비운다", async () => {
+  it("비밀번호가 맞으면 30일 유예로 바꾸고 삭제 예정 시각을 돌려주며 토큰 쿠키를 비운다", async () => {
     mockUser.findUnique.mockResolvedValue(fakeUser as never);
-    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: fakeUser.id }] as never);
-    vi.mocked(prisma.resume.findMany).mockResolvedValue([] as never);
+    mockUser.updateMany.mockResolvedValue({ count: 1 } as never);
 
     const res = await request(app).delete("/auth/me").set("Cookie", auth()).send({ password: "password1234" });
 
     expect(res.status).toBe(200);
-    expect(mockUser.delete).toHaveBeenCalledWith({ where: { id: fakeUser.id } });
+    expect(mockUser.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: fakeUser.id, deletedAt: null } }),
+    );
+    expect(mockUser.delete).not.toHaveBeenCalled();
+    expect(Date.parse(res.body.data.deletionScheduledAt)).toBeGreaterThan(Date.now() + 29 * 24 * 60 * 60 * 1000);
     const cookies = res.headers["set-cookie"] as unknown as string[];
     expect(cookies.find((c) => c.startsWith("accessToken="))).toMatch(/^accessToken=;/);
     expect(cookies.find((c) => c.startsWith("refreshToken="))).toMatch(/^refreshToken=;/);
@@ -1499,19 +1543,23 @@ describe("GET /admin/stats — 관리자 전용 (D3)", () => {
     const res = await request(app).get("/admin/stats").set("Cookie", [`accessToken=${token()}`]);
 
     expect(res.status).toBe(200);
-    expect(mockUser.findUnique).toHaveBeenCalledWith({ where: { id: fakeUser.id }, select: { id: true, role: true } });
+    expect(mockUser.findUnique).toHaveBeenCalledWith({
+      where: { id: fakeUser.id },
+      select: { id: true, role: true, deletedAt: true },
+    });
   });
 
   it("관리자는 기간별 집계를 받는다 (days 기본 7, 30 허용)", async () => {
     mockUser.findUnique.mockResolvedValue({ id: fakeUser.id, role: "ADMIN" } as never);
-    mockUser.count.mockResolvedValueOnce(10 as never).mockResolvedValueOnce(2 as never);
+    // 호출 순서: 전체(유예 제외) → 유예 중 → 기간 내 가입
+    mockUser.count.mockResolvedValueOnce(10 as never).mockResolvedValueOnce(1 as never).mockResolvedValueOnce(2 as never);
 
     const week = await request(app).get("/admin/stats").set("Cookie", [`accessToken=${token()}`]);
     const month = await request(app).get("/admin/stats?days=30").set("Cookie", [`accessToken=${token()}`]);
 
     expect(week.status).toBe(200);
     expect(week.body.data.period.days).toBe(7);
-    expect(week.body.data.users).toEqual({ total: 10, newInPeriod: 2 });
+    expect(week.body.data.users).toEqual({ total: 10, newInPeriod: 2, pendingDeletion: 1 });
     expect(week.body.data.daily).toHaveLength(7);
     expect(week.body.data.aiUsage.byFeature).toHaveLength(5);
     expect(month.status).toBe(200);
@@ -1602,6 +1650,31 @@ describe("소셜 로그인 (D2) — 가짜 제공자로 전체 흐름", () => {
     expect(cookieValue(res, "accessToken")).toMatch(/^accessToken=ey/);
     expect(cookieValue(res, "refreshToken")).toMatch(/^refreshToken=ey/);
     expect(cookieValue(res, "oauthState")).toBe("oauthState=");
+  });
+
+  it("연결된 계정이 탈퇴 유예 중이면 로그인 쿠키 없이 복구 확인 쿠키를 심고 /account/restore 로 보낸다", async () => {
+    mockAccount.findUnique.mockResolvedValue({
+      user: { id: fakeUser.id, tokenVersion: 1, deletedAt: new Date() },
+    } as never);
+    const { path, stateCookie } = await runUntilCallback({ providerAccountId: "gh-1", email: "a@example.com", emailVerified: "true" });
+
+    const res = await request(app).get(path).set("Cookie", [stateCookie]);
+
+    expect(res.headers.location).toBe(`${FRONTEND}/account/restore`);
+    expect(cookieValue(res, "accountRestore")).toMatch(/^accountRestore=ey/);
+    expect(cookiesOf(res).find((c) => c.startsWith("accountRestore="))).toMatch(/HttpOnly/);
+    expect(cookiesOf(res).some((c) => c.startsWith("accessToken="))).toBe(false);
+  });
+
+  it("같은 이메일의 계정이 탈퇴 유예 중이면 자동 연결하지 않고 pending_deletion 으로 로그인 화면에 보낸다", async () => {
+    mockAccount.findUnique.mockResolvedValue(null);
+    mockUser.findFirst.mockResolvedValue({ id: fakeUser.id, tokenVersion: 1, deletedAt: new Date() } as never);
+    const { path, stateCookie } = await runUntilCallback({ providerAccountId: "gh-9", email: "a@example.com", emailVerified: "true" });
+
+    const res = await request(app).get(path).set("Cookie", [stateCookie]);
+
+    expect(res.headers.location).toBe(`${FRONTEND}/login?oauthError=pending_deletion`);
+    expect(mockAccount.create).not.toHaveBeenCalled();
   });
 
   it("state 쿠키 없이 돌아오면 invalid_state 로 로그인 화면에 보내고 DB 를 조회하지 않는다", async () => {
@@ -1749,19 +1822,20 @@ describe("소셜 가입 계정(비밀번호 없음)과 연결 관리 (D2)", () =
 
   it("탈퇴는 가입 이메일로 확인하고, 본인 확인 값이 하나도 없으면 400", async () => {
     mockUser.findUnique.mockResolvedValue(socialUser as never);
-    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: fakeUser.id }] as never);
-    vi.mocked(prisma.resume.findMany).mockResolvedValue([] as never);
+    mockUser.updateMany.mockResolvedValue({ count: 1 } as never);
 
     const empty = await request(app).delete("/auth/me").set("Cookie", auth()).send({});
     expect(empty.status).toBe(400);
 
     const wrong = await request(app).delete("/auth/me").set("Cookie", auth()).send({ email: "other@example.com" });
     expect(wrong.status).toBe(400);
-    expect(mockUser.delete).not.toHaveBeenCalled();
+    expect(mockUser.updateMany).not.toHaveBeenCalled();
 
     const ok = await request(app).delete("/auth/me").set("Cookie", auth()).send({ email: "social@example.com" });
     expect(ok.status).toBe(200);
-    expect(mockUser.delete).toHaveBeenCalledWith({ where: { id: fakeUser.id } });
+    expect(mockUser.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: fakeUser.id, deletedAt: null } }),
+    );
   });
 
   it("GET /auth/me/oauth-accounts 는 로그인이 필요하고 연결 목록을 돌려준다", async () => {
@@ -2083,6 +2157,115 @@ describe("목록 API — 페이지네이션·검색·필터 (#89)", () => {
   });
 });
 
+describe("탈퇴 30일 유예 — 로그인·복구 흐름", () => {
+  const cookiesOf = (res: request.Response) => (res.headers["set-cookie"] as unknown as string[] | undefined) ?? [];
+  const cookieValue = (res: request.Response, name: string) =>
+    cookiesOf(res)
+      .find((c) => c.startsWith(`${name}=`))
+      ?.split(";")[0];
+  const deletedAt = () => new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.$transaction).mockImplementation(((fn: (tx: typeof prisma) => unknown) =>
+      fn(prisma)) as never);
+  });
+
+  /** 유예 중인 계정으로 로그인해 복구 확인 쿠키를 받는다 */
+  const loginPending = async (tokenVersion = 1) => {
+    mockUser.findUnique.mockResolvedValueOnce({ ...fakeUser, tokenVersion, deletedAt: deletedAt() } as never);
+    const res = await request(app).post("/auth/login").send({ email: fakeUser.email, password: "password1234" });
+    return { res, restoreCookie: cookieValue(res, "accountRestore")! };
+  };
+
+  it("유예 중인 계정의 로그인은 로그인 쿠키 대신 복구 확인 쿠키를 주고 restoreRequired 를 돌려준다", async () => {
+    const { res, restoreCookie } = await loginPending();
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.restoreRequired).toBe(true);
+    expect(res.body.data.user).toBeUndefined();
+    expect(restoreCookie).toMatch(/^accountRestore=ey/);
+    expect(cookiesOf(res).find((c) => c.startsWith("accountRestore="))).toMatch(/HttpOnly/);
+    // 로그인 쿠키는 발급하지 않고 비운다
+    expect(cookieValue(res, "accessToken")).toBe("accessToken=");
+  });
+
+  it("복구 확인 토큰은 액세스 토큰 자리에 넣어도 인증되지 않는다 (별도 파생 키)", async () => {
+    const { restoreCookie } = await loginPending();
+    const token = restoreCookie.slice("accountRestore=".length);
+
+    const res = await request(app).get("/auth/me").set("Cookie", [`accessToken=${token}`]);
+
+    expect(res.status).toBe(401);
+  });
+
+  it("GET /auth/restore 는 이메일과 삭제 예정 시각을, 쿠키가 없으면 404 를 돌려준다", async () => {
+    const { restoreCookie } = await loginPending(1);
+    const when = deletedAt();
+    mockUser.findUnique.mockResolvedValueOnce({ email: fakeUser.email, deletedAt: when, tokenVersion: 1 } as never);
+
+    const res = await request(app).get("/auth/restore").set("Cookie", [restoreCookie]);
+    const none = await request(app).get("/auth/restore");
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({
+      email: fakeUser.email,
+      deletionScheduledAt: new Date(when.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    expect(none.status).toBe(404);
+  });
+
+  it("POST /auth/restore 는 복구 후 로그인 쿠키를 발급하고 복구 확인 쿠키를 지운다", async () => {
+    const { restoreCookie } = await loginPending(1);
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ deletedAt: deletedAt(), tokenVersion: 1 }] as never);
+    mockUser.update.mockResolvedValueOnce({ id: fakeUser.id, email: fakeUser.email, name: fakeUser.name, tokenVersion: 2 } as never);
+
+    const res = await request(app).post("/auth/restore").set("Cookie", [restoreCookie]);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.user).toEqual({ id: fakeUser.id, email: fakeUser.email, name: fakeUser.name });
+    expect(cookieValue(res, "accessToken")).toMatch(/^accessToken=ey/);
+    expect(cookieValue(res, "refreshToken")).toMatch(/^refreshToken=ey/);
+    expect(cookieValue(res, "accountRestore")).toBe("accountRestore=");
+    expect(mockUser.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { deletedAt: null, tokenVersion: { increment: 1 } } }),
+    );
+  });
+
+  it("POST /auth/restore 는 쿠키가 없으면 400 이고 아무것도 바꾸지 않는다", async () => {
+    const res = await request(app).post("/auth/restore");
+
+    expect(res.status).toBe(400);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(cookiesOf(res).some((c) => c.startsWith("accessToken="))).toBe(false);
+  });
+
+  it("DELETE /auth/restore 는 복구 확인 쿠키만 지운다", async () => {
+    const res = await request(app).delete("/auth/restore");
+
+    expect(res.status).toBe(200);
+    expect(cookieValue(res, "accountRestore")).toBe("accountRestore=");
+    expect(mockUser.update).not.toHaveBeenCalled();
+  });
+
+  it("같은 이메일의 계정이 유예 중이면 가입은 409 + 복구 안내", async () => {
+    mockUser.findUnique.mockResolvedValueOnce({ ...fakeUser, deletedAt: deletedAt() } as never);
+
+    const res = await request(app).post("/auth/register").send({
+      email: fakeUser.email,
+      password: "password1234",
+      name: "테스터",
+      nickname: "닉네임",
+      agreeTerms: true,
+      agreePrivacy: true,
+    });
+
+    expect(res.status).toBe(409);
+    expect(res.body.message).toContain("복구");
+    expect(mockUser.create).not.toHaveBeenCalled();
+  });
+});
+
 describe("탈퇴한 사용자의 남은 토큰 (인증 미들웨어)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -2100,6 +2283,18 @@ describe("탈퇴한 사용자의 남은 토큰 (인증 미들웨어)", () => {
 
     expect(res.status).toBe(401);
     expect(res.body.success).toBe(false);
+    expect(mockStudy.create).not.toHaveBeenCalled();
+  });
+
+  it("탈퇴 유예 중인 사용자의 남은 액세스 토큰은 401 이고 서비스까지 가지 않는다", async () => {
+    mockUser.findUnique.mockResolvedValueOnce({ id: fakeUser.id, role: "USER", deletedAt: new Date() } as never);
+
+    const res = await request(app)
+      .post("/studies")
+      .set("Cookie", [`accessToken=${token()}`])
+      .send({});
+
+    expect(res.status).toBe(401);
     expect(mockStudy.create).not.toHaveBeenCalled();
   });
 

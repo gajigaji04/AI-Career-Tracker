@@ -82,6 +82,8 @@ export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   provider_error: "소셜 로그인 서비스와 통신하지 못했습니다. 잠시 후 다시 시도해주세요.",
   email_unverified: "소셜 계정의 이메일이 확인되지 않아 로그인할 수 없습니다. 이메일 인증 후 다시 시도해주세요.",
   already_linked: "이 계정에는 같은 서비스의 다른 소셜 계정이 이미 연결되어 있습니다.",
+  pending_deletion:
+    "탈퇴 처리 중인 계정의 이메일입니다. 30일 안에 기존 계정으로 로그인하면 계정을 복구할 수 있습니다.",
 };
 
 export const oauthErrorMessage = (code: string | null) =>

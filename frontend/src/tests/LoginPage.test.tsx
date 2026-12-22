@@ -24,6 +24,7 @@ function renderLogin(state?: unknown, search = "") {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/app/dashboard" element={<p>대시보드</p>} />
           <Route path="/app/studies" element={<p>학습 기록</p>} />
+          <Route path="/account/restore" element={<p>계정 복구 화면</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -62,6 +63,28 @@ describe("LoginPage", () => {
     await submitLogin();
 
     expect(await screen.findByText("학습 기록")).toBeInTheDocument();
+  });
+
+  it("탈퇴 유예 중인 계정이면 세션을 확인하지 않고 복구 확인 화면으로 보낸다", async () => {
+    vi.mocked(authApi.login).mockResolvedValue({
+      success: true,
+      data: { restoreRequired: true, deletionScheduledAt: "2027-01-19T03:00:00.000Z" },
+    });
+    const queryClient = renderLogin();
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    await submitLogin();
+
+    expect(await screen.findByText("계정 복구 화면")).toBeInTheDocument();
+    expect(invalidateSpy).not.toHaveBeenCalled();
+  });
+
+  it("탈퇴 신청 직후에는 삭제 예정일(한국 날짜)과 복구 방법을 안내한다", () => {
+    renderLogin({ accountDeleted: true, deletionScheduledAt: "2027-01-18T16:00:00.000Z" });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "탈퇴 신청이 완료됐습니다. 2027년 1월 19일 (화)에 모든 데이터가 삭제되며, 그 전에 다시 로그인하면 계정을 복구할 수 있습니다.",
+    );
   });
 
   it("로그인에 실패하면 화면에 머물며 오류 메시지를 보여 준다", async () => {
@@ -105,6 +128,7 @@ describe("LoginPage — 소셜 로그인 (D2)", () => {
   it.each([
     ["email_unverified", "소셜 계정의 이메일이 확인되지 않아 로그인할 수 없습니다. 이메일 인증 후 다시 시도해주세요."],
     ["cancelled", "소셜 로그인을 취소했습니다."],
+    ["pending_deletion", "탈퇴 처리 중인 계정의 이메일입니다. 30일 안에 기존 계정으로 로그인하면 계정을 복구할 수 있습니다."],
     ["unknown_code", "소셜 로그인에 실패했습니다. 다시 시도해주세요."],
   ])("?oauthError=%s 이면 안내를 보여 준다", (code, message) => {
     renderLogin(undefined, `?oauthError=${code}`);

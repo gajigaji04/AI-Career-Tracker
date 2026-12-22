@@ -6,6 +6,7 @@ import {
   daysInMonth,
   formatDateLabel,
   formatShortDate,
+  formatDateTimeLabel,
   fromDateTimeInputValue,
   isDateKey,
   monthGridKeys,
@@ -96,5 +97,7 @@ describe("날짜 계산", () => {
   it("표시용 날짜", () => {
     expect(formatDateLabel("2026-11-29")).toBe("2026년 11월 29일 (일)");
     expect(formatShortDate("2026-03-05")).toBe("2026. 03. 05.");
+    // 한국 시각 기준: UTC 15:05 는 다음 날 00:05
+    expect(formatDateTimeLabel("2026-11-28T15:05:00.000Z")).toBe("2026. 11. 29. 00:05");
   });
 });

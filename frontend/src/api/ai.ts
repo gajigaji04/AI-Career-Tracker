@@ -50,6 +50,19 @@ export const updateAiAnalysis = async (id: string, editedContent: string | null)
   return res.data;
 };
 
+/** AI 결과 편집 이력 한 건 (편집본을 저장할 때마다 남음, 결과당 최근 20건) */
+export type AiAnalysisRevision = {
+  id: string;
+  content: string;
+  createdAt: string;
+};
+
+/** AI 결과 편집 이력 (최신순, cursor 페이지) */
+export const getAiAnalysisRevisions = async (id: string, params: ListQuery = {}) => {
+  const res = await api.get<ApiListResponse<AiAnalysisRevision>>(`/ai/analyses/${id}/revisions`, { params });
+  return res.data;
+};
+
 export const deleteAiAnalysis = async (id: string) => {
   const res = await api.delete<{ success: boolean; message: string }>(`/ai/analyses/${id}`);
   return res.data;

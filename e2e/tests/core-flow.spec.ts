@@ -5,10 +5,11 @@ const MOCK_COVER_LETTER = "E2E 모의 자소서 초안입니다.";
 const mockGroqUrl = () => process.env.E2E_MOCK_GROQ_URL ?? "http://127.0.0.1:4010";
 
 /**
- * 핵심 흐름: 회원가입 → 로그인 → 학습 기록 → 지원 추가 → AI 자소서 생성 → 회원 탈퇴.
- * 실행할 때마다 새 이메일로 가입하고 마지막에 탈퇴해서 테스트 DB 에 데이터를 남기지 않는다.
+ * 핵심 흐름: 회원가입 → 로그인 → 학습 기록 → 지원 추가 → AI 자소서 생성 → 회원 탈퇴 신청 → 다시 로그인하면 복구 확인.
+ * 실행할 때마다 새 이메일로 가입한다. 탈퇴한 계정은 30일 유예 상태로 테스트 DB 에 남고,
+ * 기한이 지나면 서버의 삭제 작업(하루 1번)이 지운다.
  */
-test("회원가입부터 AI 자소서 생성, 회원 탈퇴까지", async ({ page, request }) => {
+test("회원가입부터 AI 자소서 생성, 회원 탈퇴·복구 확인까지", async ({ page, request }) => {
   const stamp = Date.now();
   const email = `e2e-${stamp}@example.com`;
   const password = "E2e-password-1234";
@@ -81,12 +82,27 @@ test("회원가입부터 AI 자소서 생성, 회원 탈퇴까지", async ({ pag
     expect(prompt).toContain(company);
   });
 
-  await test.step("회원 탈퇴 (테스트 데이터 정리)", async () => {
+  await test.step("회원 탈퇴 신청 (30일 유예)", async () => {
     await page.goto("/app/profile");
     await page.getByRole("button", { name: "회원 탈퇴" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("비밀번호 확인", { exact: true }).fill(password);
     await dialog.getByRole("button", { name: "탈퇴", exact: true }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("status").filter({ hasText: "탈퇴 신청이 완료됐습니다" })).toBeVisible();
+  });
+
+  await test.step("다시 로그인하면 복구 확인 화면으로 가고, 복구하지 않으면 로그인 화면으로 돌아간다", async () => {
+    const form = page.locator("form");
+    await form.getByLabel("이메일", { exact: true }).fill(email);
+    await form.getByLabel("비밀번호", { exact: true }).fill(password);
+    await form.getByRole("button", { name: "로그인" }).click();
+    await expect(page).toHaveURL(/\/account\/restore$/);
+    await expect(page.getByText(email)).toBeVisible();
+    await page.getByRole("button", { name: "복구하지 않기" }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    // 복구하지 않았으므로 앱 화면은 여전히 열리지 않는다
+    await page.goto("/app/dashboard");
     await expect(page).toHaveURL(/\/login$/);
   });
 });

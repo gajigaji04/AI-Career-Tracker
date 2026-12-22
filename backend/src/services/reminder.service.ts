@@ -74,7 +74,7 @@ const sendOnce = async (message: ReminderMessage, sender: ReminderSender): Promi
  * 한국 시간 기준 내일(D-1) 일정에 대해 리마인더를 보낸다.
  * - 대상: 알림을 켠(`reminderEnabled`) 사용자의 지원 내역 마감일(DEADLINE)과 면접 일정(INTERVIEW)
  * - 같은 일정은 한 번만 보낸다 (기록의 유일 제약). 여러 번 실행해도 추가 발송은 없다.
- * - 알림을 끈 사용자는 조회 단계에서 빠지므로 발송 기록도 남지 않는다.
+ * - 알림을 끈 사용자와 탈퇴 유예 중인 사용자는 조회 단계에서 빠지므로 발송 기록도 남지 않는다.
  * 스케줄러는 아직 없다 (운영 재개 후 연결). 이 함수는 실행 한 번 분량만 처리한다.
  */
 export const dispatchReminders = async (
@@ -88,14 +88,14 @@ export const dispatchReminders = async (
     prisma.application.findMany({
       where: {
         deadlineAt: { gte: start, lt: end },
-        user: { reminderEnabled: true },
+        user: { reminderEnabled: true, deletedAt: null },
       },
       select: { id: true, userId: true, companyName: true, position: true, deadlineAt: true },
     }),
     prisma.interview.findMany({
       where: {
         scheduledAt: { gte: start, lt: end },
-        application: { user: { reminderEnabled: true } },
+        application: { user: { reminderEnabled: true, deletedAt: null } },
       },
       select: {
         id: true,

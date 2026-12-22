@@ -55,6 +55,9 @@ model User {
   // 마감일·면접 D-1 리마인더 수신 여부 (opt-in, 기본 꺼짐)
   reminderEnabled Boolean @default(false)
 
+  // 탈퇴 요청 시각. null 이면 정상 계정, 값이 있으면 30일 유예 중 (지나면 삭제 작업이 완전히 지운다)
+  deletedAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -71,6 +74,9 @@ model User {
   reminderDispatches ReminderDispatch[]
   consents     UserConsent[]
   oauthAccounts OAuthAccount[]
+
+  // 유예 기간이 지난 계정 조회 (deletedAt < 지금-30일)
+  @@index([deletedAt])
 }
 
 model Study {
@@ -116,7 +122,22 @@ model AiAnalysis {
   jobPosting    JobPosting?    @relation(fields: [jobPostingId], references: [id], onDelete: SetNull)
   userId        String
   user          User           @relation(fields: [userId], references: [id])
+  // 편집 이력 (저장할 때마다 1건, 최근 20건 유지)
+  revisions     AiAnalysisRevision[]
   createdAt     DateTime       @default(now())
+}
+
+// AI 결과 편집 이력. 편집본을 저장할 때마다 그 내용을 남긴다 (편집 취소해도 남김)
+model AiAnalysisRevision {
+  id         String     @id @default(uuid())
+  content    String
+  analysisId String
+  // AI 결과 삭제 시 이력도 함께 삭제
+  analysis   AiAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  createdAt  DateTime   @default(now())
+
+  // 결과별 최신순 목록 (cursor: createdAt desc → id desc)
+  @@index([analysisId, createdAt, id])
 }
 
 model Project {

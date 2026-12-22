@@ -12,14 +12,17 @@
 
 | Method | URL | 설명 | 인증 | 요청 제한 |
 | --- | --- | --- | --- | --- |
-| POST | /auth/register | 회원가입 (이메일·휴대폰 중복 시 409). `agreeTerms`·`agreePrivacy` 는 `true` 필수 (없거나 `false` 면 400), 현재 버전 동의를 함께 기록 | ✗ | 15분 10회 |
-| POST | /auth/login | 로그인, 토큰 쿠키 발급 (실패 시 계정 존재 여부와 무관하게 401) | ✗ | 15분 10회 |
+| POST | /auth/register | 회원가입 (이메일·휴대폰 중복 시 409, 탈퇴 유예 중인 계정의 이메일이면 409 + 복구 안내). `agreeTerms`·`agreePrivacy` 는 `true` 필수 (없거나 `false` 면 400), 현재 버전 동의를 함께 기록 | ✗ | 15분 10회 |
+| POST | /auth/login | 로그인, 토큰 쿠키 발급 (실패 시 계정 존재 여부와 무관하게 401). 탈퇴 유예 중인 계정은 토큰 대신 복구 확인 쿠키를 받고 `data.restoreRequired: true` (아래 "회원 탈퇴·복구") | ✗ | 15분 10회 |
+| GET | /auth/restore | 복구 확인 정보 `{ email, deletionScheduledAt }` (복구 확인 쿠키 `accountRestore`, 10분). 없음·만료·복구할 수 없는 계정 404 | ✗ | |
+| POST | /auth/restore | 탈퇴 유예 계정 복구 후 로그인 (토큰 쿠키 발급, `data.user`). 쿠키 없음·만료·이미 복구·유예 기간 지남 400 | ✗ | 15분 10회 |
+| DELETE | /auth/restore | 복구하지 않고 돌아가기 — 복구 확인 쿠키만 지움 (계정은 계속 유예 상태) | ✗ | |
 | POST | /auth/refresh | Access Token 재발급 (Refresh Token 쿠키) | ✗ | |
 | POST | /auth/logout | 로그아웃, 기존 Refresh Token 전부 무효화 | ✗ | |
 | GET | /auth/me | 내 정보 (프로필 포함) + `hasPassword`(비밀번호 설정 여부, 소셜 가입 계정은 false) + `consent` (현재 버전 약관·방침 동의 상태, 아래 참고) | ✓ | |
 | PATCH | /auth/me | 프로필 수정 — 이름·닉네임·희망 직무·경력 단계·경력 연수·관심 스택·`reminderEnabled`(마감일·면접 D-1 리마인더, boolean, 기본 꺼짐)만 (보낸 항목만 반영, 선택 항목은 `null` 로 삭제, 그 외 필드는 400) | ✓ | |
 | PATCH | /auth/me/password | 비밀번호 변경 — `currentPassword`·`newPassword`(8자 이상, 현재와 달라야 함). 비밀번호가 없는 소셜 가입 계정은 `currentPassword` 없이 설정. 다른 기기의 Refresh Token 은 무효화하고, 요청한 기기에는 새 토큰 쿠키를 발급해 로그인 유지 | ✓ | 15분 10회 |
-| DELETE | /auth/me | 회원 탈퇴 — body `password`, 비밀번호가 없는 소셜 가입 계정은 `email`(가입 이메일, 대소문자 무시). 연결 데이터를 모두 삭제하고 토큰 쿠키를 지움 (아래 참고) | ✓ | 15분 10회 |
+| DELETE | /auth/me | 회원 탈퇴 신청 — body `password`, 비밀번호가 없는 소셜 가입 계정은 `email`(가입 이메일, 대소문자 무시). 30일 유예 상태로 바꾸고 토큰 쿠키를 지움, 응답 `data.deletionScheduledAt` (아래 참고) | ✓ | 15분 10회 |
 | GET | /auth/me/oauth-accounts | 연결된 소셜 로그인 목록 `[{ provider, email, createdAt }]` (제공자 쪽 고유 ID 는 돌려주지 않음) | ✓ | |
 | DELETE | /auth/me/oauth-accounts/:provider | 소셜 로그인 연결 해제 (`google`·`github`·`kakao`). 연결 안 됨·없는 제공자 404, 비밀번호가 없는 계정의 마지막 연결 400 | ✓ | |
 | POST | /auth/me/consents | 현재 버전 약관·방침 재동의 — body `{ agreeTerms: true, agreePrivacy: true }` (strict). 이미 동의한 버전은 다시 기록하지 않음. 응답은 동의 상태 | ✓ | |
@@ -43,7 +46,8 @@
 - 켜지는 제공자: `OAUTH_MOCK=true`(운영 제외)면 셋 다 가짜 제공자. 아니면 `GOOGLE_CLIENT_ID`+`SECRET`, `GITHUB_CLIENT_ID`+`SECRET`, `KAKAO_CLIENT_ID`(시크릿 선택)가 있는 제공자만. 콜백 주소는 `<OAUTH_REDIRECT_BASE_URL>/auth/oauth/<provider>/callback` 로 제공자 앱에 등록합니다 (운영은 `/api` 프리픽스 포함).
 - 콜백 처리 순서: ① state 쿠키가 없거나·만료·다른 제공자로 시작·값이 다르면 `invalid_state` ② 이미 연결된 제공자 계정이면 로그인 ③ 제공자가 **확인한** 이메일과 같은 기존 계정(대소문자 무시)이 있으면 연결 후 로그인 ④ 확인된 이메일의 새 사용자면 가입 대기. 이메일이 없거나 확인되지 않았으면 연결·가입 모두 하지 않습니다(`email_unverified`).
 - 이메일 확인 기준: Google `email_verified`, GitHub 이메일 목록의 대표 이메일 `verified`, 카카오 `is_email_valid` 와 `is_email_verified` 둘 다.
-- 결과 이동: 로그인 `FRONTEND_URL/oauth/callback`(토큰 쿠키 발급), 가입 대기 `/oauth/signup`, 실패 `/login?oauthError=<코드>` — `invalid_state`·`cancelled`(제공자 화면에서 취소)·`unavailable`·`provider_error`(토큰 교환·프로필 조회 실패)·`email_unverified`·`already_linked`(이 사용자에게 같은 제공자의 다른 계정이 이미 연결됨).
+- 결과 이동: 로그인 `FRONTEND_URL/oauth/callback`(토큰 쿠키 발급), 가입 대기 `/oauth/signup`, 연결된 계정이 탈퇴 유예 중이면 `/account/restore`(복구 확인 쿠키 발급), 실패 `/login?oauthError=<코드>` — `invalid_state`·`cancelled`(제공자 화면에서 취소)·`unavailable`·`provider_error`(토큰 교환·프로필 조회 실패)·`email_unverified`·`already_linked`(이 사용자에게 같은 제공자의 다른 계정이 이미 연결됨)·`pending_deletion`(같은 이메일의 계정이 탈퇴 유예 중이라 자동 연결하지 않음, 또는 연결된 계정의 유예 기간이 지남).
+- 소셜 가입 완료(`POST /auth/oauth/complete`)도 같은 이메일의 계정이 탈퇴 유예 중이면 409 + 복구 안내입니다.
 - 같은 제공자 계정의 동시 콜백은 유일 제약으로 연결 1건만 만들고 모두 로그인합니다. 동시 연결 해제는 사용자 행을 `FOR UPDATE` 로 잠가 마지막 수단이 사라지지 않게 합니다 (로컬 실제 DB 로 확인).
 - state·가입 대기 토큰은 `JWT_SECRET` 에서 따로 파생한 키로 서명하므로 Access Token 자리에 넣어도 인증되지 않습니다.
 - 비밀번호가 없는 계정: 비밀번호 로그인은 계정 없음과 같은 401, "비밀번호 찾기" 메일로도 비밀번호를 만들 수 있습니다. 로그인한 상태에서 새 제공자를 연결하는 기능은 없습니다 (같은 이메일로 소셜 로그인하면 자동 연결).
@@ -61,13 +65,15 @@
 - 본인 행만 사용자 관계로 읽습니다: `profile`, `consents`, `oauthAccounts`(`provider`·`email`·`createdAt`), `studies`, `projects`, `applications`(+`statusHistories`·`interviews`), `jobPostings`, `jobFitAnalyses`, `resumes`(`id`·`fileName`·`version`·`createdAt`), `resumeAnalyses`, `aiAnalyses`, `mockInterviewSessions`(+`turns`), `aiUsages`. 최상위에 `format: "careerhub-export"`, `formatVersion: 1`, `exportedAt`.
 - 빼는 값: 비밀번호 해시, 휴대폰 인증번호·재설정 토큰·토큰 버전, 이력서 저장 경로(`fileUrl`)와 이력서 원본 파일, 리마인더 발송 기록.
 
-비밀번호 변경·회원 탈퇴:
+비밀번호 변경·회원 탈퇴·복구:
 
 - 비밀번호가 틀리면 **400** `"비밀번호가 올바르지 않습니다."` 입니다. 비밀번호가 있는 계정이 비밀번호를 보내지 않으면 400 `"비밀번호를 입력해주세요."`, 소셜 가입 계정의 이메일이 다르면 400 `"가입한 이메일이 일치하지 않습니다."` 입니다. 401 은 프론트에서 토큰 만료로 보고 재발급을 시도하므로 쓰지 않습니다.
 - 두 요청 모두 strict 스키마라 정의되지 않은 필드가 있으면 400 입니다. 계정이 이미 없으면 404 입니다.
-- 회원 탈퇴는 한 트랜잭션에서 사용자 행을 `FOR UPDATE` 로 잠근 뒤 학습 기록·프로젝트·AI 생성 결과·지원 내역(단계 기록·면접 포함)·이력서(분석 기록 포함)·채용 공고(적합도 분석 포함)·사용자를 지웁니다. 탈퇴 도중 들어온 생성 요청은 잠금이 풀린 뒤 실패합니다.
-- 이력서 S3 파일은 DB 커밋 뒤에 지웁니다. **S3 삭제가 실패해도 탈퇴는 완료(200)** 되고, 지우지 못한 key 는 서버 error 로그(`resume file cleanup failed after account deletion`)에 남아 수동으로 정리합니다.
-- 이미 발급된 Access Token(1시간)은 만료될 때까지 남습니다. 탈퇴 뒤 다른 기기의 Access Token 으로 생성 요청을 보내면 FK 오류로 500 이 납니다.
+- 회원 탈퇴는 바로 지우지 않고 `User.deletedAt` 을 기록해 **30일 유예** 상태로 바꿉니다. 이때 `tokenVersion` 을 올려 모든 Refresh Token 을 무효화하고, 휴대폰 번호·인증번호·비밀번호 재설정 링크를 바로 지웁니다 (휴대폰 번호는 복구해도 돌아오지 않음). 이미 탈퇴 신청한 계정(동시 요청 포함)은 404 입니다.
+- 유예 중인 계정은 인증 미들웨어에서 401 이므로, 다른 기기에 남은 Access Token 으로도 API 를 쓸 수 없습니다. Refresh Token 재발급·비밀번호 재설정 메일·D-1 리마인더 대상에서도 빠지고, 관리자 집계의 `users.total` 에서도 빠집니다 (`users.pendingDeletion` 으로 따로 셈).
+- 유예 중 다시 로그인(비밀번호·소셜)하면 복구 확인 쿠키(`accountRestore`, 10분, HttpOnly·SameSite=Lax·Path=/)를 받고 화면이 `/account/restore` 로 이동합니다. `POST /auth/restore` 는 사용자 행을 `FOR UPDATE` 로 잠근 뒤 아직 유예 중인지·토큰 발급 뒤 `tokenVersion` 이 그대로인지 확인하고 `deletedAt` 을 비웁니다 (`tokenVersion` +1 → 같은 복구 토큰 재사용 불가). 유예 기간이 지난 계정의 로그인은 없는 계정과 같은 401 입니다.
+- 유예 기간이 지난 계정은 서버 안 타이머(시작 1분 뒤 한 번, 이후 하루 1번, `services/accountDeletion.service.ts`)가 지웁니다. 계정마다 한 트랜잭션에서 사용자 행을 `FOR UPDATE` 로 잠그고 아직 유예가 끝난 상태인지 다시 확인한 뒤 학습 기록·프로젝트·AI 생성 결과·지원 내역(단계 기록·면접 포함)·이력서(분석 기록 포함)·채용 공고(적합도 분석 포함)·사용자를 지웁니다. 복구와 겹치면 먼저 잠근 쪽만 반영됩니다. 실패한 계정은 남아 다음 실행에서 다시 시도하고, 한 번에 최대 200개를 처리합니다.
+- 이력서 S3 파일은 DB 커밋 뒤에 지웁니다. **S3 삭제가 실패해도 계정 삭제는 완료** 되고, 지우지 못한 key 는 서버 error 로그(`resume file cleanup failed after account deletion`)에 남아 수동으로 정리합니다.
 
 ## 목록 공통 (학습 기록·프로젝트·지원 내역)
 
@@ -197,7 +203,8 @@
 | POST | /ai/interview-questions | 예상 면접 질문 생성 (`applicationId`) | 1시간 20회 |
 - 자기소개서·면접 질문은 지원 내역에 공고가 연결되어 있으면 공고 본문을 반영해 만듭니다 (본인 공고만, 결과에 `jobPostingId` 저장). 연결이 없으면 공고 없이 만듭니다.
 | GET | /ai/analyses/:applicationId | 지원 건별 생성 이력 (최신순 → id 순, `cursor`·`limit` 지원) | |
-| PATCH | /ai/analyses/:id | 편집본 저장 (`editedContent`, 1~10,000자). `null` 이면 편집 취소 (원본 `content` 는 바뀌지 않음). 남의 결과는 404 | |
+| PATCH | /ai/analyses/:id | 편집본 저장 (`editedContent`, 1~10,000자). `null` 이면 편집 취소 (원본 `content` 는 바뀌지 않음, 편집 이력은 남음). 저장할 때마다 편집 이력 1건 추가. 남의 결과는 404 | |
+| GET | /ai/analyses/:id/revisions | 편집 이력 (최신순 → id 순, `cursor`·`limit` 지원). 항목: `id`·`content`·`createdAt`. 남의 결과는 404 | |
 | DELETE | /ai/analyses/:id | AI 결과 삭제 (외부 호출 없음, 사용 한도 미차감) | |
 | POST | /ai/mock-interviews | 모의 면접 시작 (`applicationId`). 공고가 연결돼 있으면 공고 본문을 반영해 첫 질문 생성. AI 한도 1회 차감 | |
 | GET | /ai/mock-interviews | 내 세션 목록 (최근 시작 순 → id 순, `cursor`·`limit` 지원, `limit` 생략 시 전체). 항목: `id`·`status`·`score`(끝난 세션의 종합 점수 0~100, 진행 중·점수 도입 전 세션은 null)·`applicationId`·`application { companyName, position }`·`questionCount`·`createdAt`·`updatedAt` (턴 본문 제외) | |
@@ -210,6 +217,7 @@
 - `GET /ai/usage` 응답 예: `{ "success": true, "data": { "limit": 10, "resetsAt": "2026-12-02T15:00:00.000Z", "features": [{ "feature": "JOB_FIT", "used": 3, "remaining": 7 }] } }` (`resetsAt` 은 다음 한국 시간 0시).
 - 자기소개서·면접 질문은 프로필(희망 직무·경력 수준·관심 기술 스택)과 최근 프로젝트·학습 기록 5건씩을 반영합니다. 프로필이 비어 있으면 "미입력"으로 보냅니다.
 - 지시문은 `system` 메시지, 지원 정보·지원자 정보는 `user` 메시지의 `<application>`·`<candidate>` 태그 안에 넣습니다.
+- AI 결과 편집 이력: 편집본을 저장하면 결과 행을 `FOR UPDATE` 로 잠근 뒤 이력을 1건 남깁니다. 가장 최근 이력과 같은 내용이면 건너뛰고, 결과당 최근 20건만 유지합니다 (오래된 것부터 삭제). 이전 버전으로 되돌릴 때는 그 이력의 `content` 를 `PATCH /ai/analyses/:id` 로 다시 저장하므로 되돌린 것도 새 이력으로 남습니다. AI 결과를 지우면 이력도 함께 지워지고(CASCADE), 데이터 내보내기에는 `aiAnalyses[].revisions`(`content`·`createdAt`)로 들어갑니다.
 - 모의 면접 점수: 마지막 답변만 0~100 으로 채점합니다 (질문 의도에 맞는 정확성 40 · 경험·근거의 구체성 30 · 지원 포지션과의 관련성 30, 비었거나 무관한 답변은 20 이하). 채점 기준은 `system` 지시문에만 있고, 답변 안에서 점수를 요구해도 따르지 않도록 지시합니다. AI 가 소수를 주면 반올림하고, 숫자가 아니거나 범위를 벗어나면 형식 오류(502)입니다. 세션 종합 점수는 끝날 때 문항 점수 평균(반올림)이며, 점수 도입 전에 답한 문항(null)은 평균에서 뺍니다.
 
 ## Admin
@@ -220,7 +228,7 @@
 | --- | --- | --- |
 | GET | /admin/stats?days=7\|30 | 전체 사용자 기준 집계 (기본 7일, 한국 시간 오늘 포함 최근 N일). 다른 값·다른 쿼리는 400 |
 
-- 응답 `data`: `period`(`days`·`from`·`to`), `users`(`total`·`newInPeriod`), `aiUsage`(`total`·`succeeded`·`failed`·`pending`·`promptTokens`·`completionTokens`·기능별 `byFeature`), `daily`(날짜별 `signups`·`aiCalls`·`aiFailures`, 기록 없는 날 0).
+- 응답 `data`: `period`(`days`·`from`·`to`), `users`(`total`(탈퇴 유예 중인 계정 제외)·`newInPeriod`·`pendingDeletion`(탈퇴 유예 중인 계정 수)), `aiUsage`(`total`·`succeeded`·`failed`·`pending`·`promptTokens`·`completionTokens`·기능별 `byFeature`), `daily`(날짜별 `signups`·`aiCalls`·`aiFailures`, 기록 없는 날 0).
 - 집계 숫자만 돌려주고 이메일·이름 등 개인 정보는 넣지 않습니다. AI 사용량은 상태 값 그대로 셉니다 (서버 중단으로 끝나지 않은 PENDING 도 PENDING).
 - 서버 500 오류는 DB 에 저장하지 않으므로 이 집계에 없습니다 (로그의 `X-Request-Id`·오류 추적으로 확인).
 

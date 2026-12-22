@@ -7,8 +7,8 @@ import { AppError } from "../errors/AppError";
 import { logger } from "../config/logger";
 import { SANDBOX_SENDER_HINT, getMailFrom, isSandboxSender } from "../config/mail";
 import { sendSms } from "./sms.service";
-import { removeResumeFiles } from "./resume.service";
 import { currentConsentRows, getConsentStatus } from "./consent.service";
+import { deletionScheduledAt, isWithinGrace, readRestoreToken, signRestoreToken } from "./accountDeletion.service";
 import { Prisma } from "@prisma/client";
 import type { ExperienceLevel, OAuthProvider } from "@prisma/client";
 import type { UpdateProfileDto } from "../validations/auth.validation";
@@ -27,6 +27,10 @@ const INVALID_PHONE_CODE_MESSAGE = "인증번호가 올바르지 않거나 만�
 const USER_NOT_FOUND_MESSAGE = "사용자를 찾을 수 없습니다.";
 // 401 은 프론트에서 토큰 만료로 보고 재발급을 시도하므로, 비밀번호 확인 실패는 400 으로 응답한다
 const WRONG_PASSWORD_MESSAGE = "비밀번호가 올바르지 않습니다.";
+/** 탈퇴 유예 중인 계정과 같은 이메일로 가입·소셜 연결을 시도할 때 (409) */
+export const PENDING_DELETION_EMAIL_MESSAGE =
+  "탈퇴 처리 중인 계정의 이메일입니다. 30일 안에 기존 계정으로 로그인하면 계정을 복구할 수 있습니다.";
+const RESTORE_EXPIRED_MESSAGE = "복구 요청이 만료되었습니다. 다시 로그인해주세요.";
 
 export const signTokens = (user: { id: string; tokenVersion: number }) => ({
   accessToken: jwt.sign({ userId: user.id }, process.env.JWT_SECRET!, { expiresIn: "1h" }),
@@ -66,7 +70,7 @@ export const register = async ({
   const existing = await prisma.user.findUnique({ where: { email } });
 
   if (existing) {
-    throw new AppError("이미 사용 중인 이메일입니다.", 409);
+    throw new AppError(existing.deletedAt ? PENDING_DELETION_EMAIL_MESSAGE : "이미 사용 중인 이메일입니다.", 409);
   }
 
   const hashedPassword = await bcrypt.hash(password, 10);
@@ -108,9 +112,21 @@ export const login = async (email: string, password: string) => {
     throw new AppError(INVALID_CREDENTIALS_MESSAGE, 401);
   }
 
+  // 탈퇴 유예 중: 로그인 토큰 대신 복구 확인 토큰을 준다 (확인 전에는 서비스를 쓸 수 없다).
+  // 유예가 지나 삭제를 기다리는 계정은 없는 계정과 같게 응답한다
+  if (user.deletedAt) {
+    if (!isWithinGrace(user.deletedAt)) throw new AppError(INVALID_CREDENTIALS_MESSAGE, 401);
+    return {
+      kind: "restore" as const,
+      restoreToken: signRestoreToken(user),
+      deletionScheduledAt: deletionScheduledAt(user.deletedAt),
+    };
+  }
+
   const { accessToken, refreshToken } = signTokens(user);
 
   return {
+    kind: "login" as const,
     accessToken,
     refreshToken,
     user: {
@@ -136,7 +152,8 @@ export const refreshAccessToken = async (refreshToken: string) => {
   const user = await prisma.user.findUnique({ where: { id: payload.userId } });
 
   // tokenVersion이 달라졌다는 건 로그아웃 등으로 이 리프레시 토큰이 무효화됐다는 뜻
-  if (!user || user.tokenVersion !== payload.tokenVersion) {
+  // 탈퇴 유예 중인 계정도 거부한다 (탈퇴 때 tokenVersion 을 올리지만, 한 번 더 막는다)
+  if (!user || user.deletedAt || user.tokenVersion !== payload.tokenVersion) {
     throw new AppError("유효하지 않은 리프레시 토큰입니다.", 401);
   }
 
@@ -160,8 +177,9 @@ export const revokeRefreshTokens = async (userId: string) => {
 export const requestPasswordReset = async (email: string) => {
   const user = await prisma.user.findUnique({ where: { email } });
 
-  // 계정 존재 여부와 무관하게 항상 같은 방식으로 동작 (이메일 존재 여부 노출 방지)
-  if (!user) return;
+  // 계정 존재 여부와 무관하게 항상 같은 방식으로 동작 (이메일 존재 여부 노출 방지).
+  // 탈퇴 유예 중인 계정에는 보내지 않는다 (로그인하면 복구 확인으로 이어진다)
+  if (!user || user.deletedAt) return;
 
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
@@ -203,6 +221,7 @@ export const resetPassword = async (token: string, newPassword: string) => {
 
   if (
     !user ||
+    user.deletedAt ||
     !user.passwordResetTokenExpiresAt ||
     user.passwordResetTokenExpiresAt < new Date()
   ) {
@@ -415,9 +434,11 @@ export const changePassword = async (userId: string, currentPassword: string | u
 };
 
 /**
- * 회원 탈퇴. 본인 확인 뒤 한 트랜잭션에서 사용자와 연결된 데이터를 모두 지운다.
+ * 회원 탈퇴 신청. 본인 확인 뒤 계정을 30일 유예 상태(deletedAt)로 바꾸고 바로 지우지는 않는다.
  * 본인 확인은 비밀번호, 비밀번호가 없는 소셜 가입 계정은 가입 이메일 재입력으로 한다.
- * 이력서 S3 파일은 DB 커밋 뒤에 지우고, 실패하면 로그만 남긴다 (removeResumeFiles).
+ * - tokenVersion 을 올려 모든 리프레시 토큰을 무효화한다 (남은 액세스 토큰은 인증 미들웨어가 막는다)
+ * - 휴대폰 번호·인증번호·비밀번호 재설정 링크는 바로 지운다 (복구하면 번호를 다시 인증한다)
+ * 유예가 지나면 삭제 작업(accountDeletion.service.ts)이 데이터와 이력서 파일을 지운다.
  */
 export const deleteAccount = async (userId: string, confirm: { password?: string; email?: string }) => {
   const user = await findOwnUser(userId);
@@ -427,29 +448,66 @@ export const deleteAccount = async (userId: string, confirm: { password?: string
     throw new AppError("가입한 이메일이 일치하지 않습니다.", 400);
   }
 
-  const fileUrls = await prisma.$transaction(async (tx) => {
-    // 사용자 행을 잠가, 탈퇴 도중 다른 요청이 새 데이터를 만들지 못하게 한다
-    // (자식 행 INSERT 는 잠금이 풀릴 때까지 기다렸다가 FK 오류로 실패)
-    const rows = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE
+  const deletedAt = new Date();
+  // 이미 탈퇴 신청한 계정이면 바꾸지 않는다 (동시 요청 포함)
+  const { count } = await prisma.user.updateMany({
+    where: { id: userId, deletedAt: null },
+    data: {
+      deletedAt,
+      phone: null,
+      phoneVerificationCode: null,
+      phoneVerificationCodeExpiresAt: null,
+      phoneVerificationAttempts: 0,
+      passwordResetToken: null,
+      passwordResetTokenExpiresAt: null,
+      tokenVersion: { increment: 1 },
+    },
+  });
+  if (count === 0) throw new AppError(USER_NOT_FOUND_MESSAGE, 404);
+
+  return { deletionScheduledAt: deletionScheduledAt(deletedAt) };
+};
+
+/** 복구 확인 화면 정보. 토큰이 없거나 만료·무효, 복구할 수 없는 계정이면 404 */
+export const getRestoreInfo = async (restoreToken: string | undefined) => {
+  const payload = readRestoreToken(restoreToken);
+  const user = payload
+    ? await prisma.user.findUnique({
+        where: { id: payload.userId },
+        select: { email: true, deletedAt: true, tokenVersion: true },
+      })
+    : null;
+  if (!payload || !user?.deletedAt || user.tokenVersion !== payload.tokenVersion || !isWithinGrace(user.deletedAt)) {
+    throw new AppError(RESTORE_EXPIRED_MESSAGE, 404);
+  }
+  return { email: user.email, deletionScheduledAt: deletionScheduledAt(user.deletedAt) };
+};
+
+/**
+ * 탈퇴 유예 중인 계정 복구 후 로그인. 삭제 작업과 겹치지 않도록 사용자 행을 잠근 뒤
+ * 아직 유예 중인지·토큰 발급 뒤 바뀐 것이 없는지 확인한다.
+ */
+export const restoreAccount = async (restoreToken: string | undefined) => {
+  const payload = readRestoreToken(restoreToken);
+  if (!payload) throw new AppError(RESTORE_EXPIRED_MESSAGE, 400);
+
+  const user = await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<{ deletedAt: Date | null; tokenVersion: number }[]>`
+      SELECT "deletedAt", "tokenVersion" FROM "User" WHERE "id" = ${payload.userId} FOR UPDATE
     `;
-    if (rows.length === 0) throw new AppError(USER_NOT_FOUND_MESSAGE, 404);
-
-    const resumes = await tx.resume.findMany({ where: { userId }, select: { fileUrl: true } });
-
-    // User 삭제 때 cascade 되지 않는 관계를 자식 → 부모 순서로 지운다
-    await tx.aiAnalysis.deleteMany({ where: { userId } });
-    await tx.application.deleteMany({ where: { userId } }); // 단계 기록·면접 cascade
-    await tx.study.deleteMany({ where: { userId } });
-    await tx.project.deleteMany({ where: { userId } });
-    await tx.resume.deleteMany({ where: { userId } }); // 이력서 분석 기록 cascade
-    // 채용 공고(적합도 분석 cascade)·이력서 분석 기록은 User 삭제에 cascade
-    await tx.user.delete({ where: { id: userId } });
-
-    return resumes.map((resume) => resume.fileUrl);
+    const row = rows[0];
+    if (!row?.deletedAt || row.tokenVersion !== payload.tokenVersion || !isWithinGrace(row.deletedAt)) {
+      throw new AppError(RESTORE_EXPIRED_MESSAGE, 400);
+    }
+    // tokenVersion 을 올려 같은 복구 토큰을 다시 쓸 수 없게 한다
+    return tx.user.update({
+      where: { id: payload.userId },
+      data: { deletedAt: null, tokenVersion: { increment: 1 } },
+      select: { id: true, email: true, name: true, tokenVersion: true },
+    });
   });
 
-  await removeResumeFiles(fileUrls);
+  return { ...signTokens(user), user: { id: user.id, email: user.email, name: user.name } };
 };
 
 /** 연결된 소셜 로그인 목록 (제공자 쪽 고유 ID 는 내부 대조용이라 돌려주지 않는다) */

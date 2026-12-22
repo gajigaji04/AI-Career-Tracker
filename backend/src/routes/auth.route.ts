@@ -91,13 +91,56 @@ router.post("/register", authLimiter, validate(registerSchema), authController.r
  *                 example: password123
  *     responses:
  *       200:
- *         description: 로그인 성공 (JWT 토큰 반환)
+ *         description: |
+ *           로그인 성공 (토큰 쿠키 발급, `data.user`).
+ *           탈퇴 유예 중인 계정이면 토큰 쿠키 대신 복구 확인 쿠키(10분)를 발급하고
+ *           `data.restoreRequired: true`·`data.deletionScheduledAt` 을 돌려줍니다 (`POST /auth/restore` 로 복구).
  *       400:
  *         description: 잘못된 요청 (이메일 형식 오류, 필드 누락)
  *       401:
- *         description: 이메일 또는 비밀번호 불일치 (계정 존재 여부와 무관하게 동일 응답)
+ *         description: 이메일 또는 비밀번호 불일치 (계정 존재 여부와 무관하게 동일 응답, 유예 기간이 지난 탈퇴 계정 포함)
  */
 router.post("/login", authLimiter, validate(loginSchema), authController.login);
+
+/**
+ * @swagger
+ * /auth/restore:
+ *   get:
+ *     summary: 탈퇴 유예 계정 복구 확인 정보
+ *     description: 로그인·소셜 로그인에서 받은 복구 확인 쿠키로 이메일과 삭제 예정 시각을 돌려줍니다.
+ *     tags: [Auth]
+ *     responses:
+ *       200:
+ *         description: 복구 확인 정보
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data: { email: "user@example.com", deletionScheduledAt: "2027-01-19T03:00:00.000Z" }
+ *       404:
+ *         description: 복구 확인 쿠키가 없거나 만료됨, 또는 복구할 수 없는 계정
+ *   post:
+ *     summary: 탈퇴 유예 계정 복구
+ *     description: 복구 확인 쿠키로 탈퇴 신청을 취소하고 로그인합니다 (토큰 쿠키 발급). 탈퇴 때 지운 휴대폰 번호는 복구되지 않습니다. 요청 제한(15분 10회)이 적용됩니다.
+ *     tags: [Auth]
+ *     responses:
+ *       200:
+ *         description: 복구 후 로그인 (`data.user`)
+ *       400:
+ *         description: 복구 확인 쿠키가 없거나 만료됨, 이미 복구됐거나 유예 기간이 지남
+ *       429:
+ *         description: 요청 제한 초과
+ *   delete:
+ *     summary: 복구하지 않고 돌아가기
+ *     description: 복구 확인 쿠키만 지웁니다. 계정은 계속 탈퇴 유예 상태입니다.
+ *     tags: [Auth]
+ *     responses:
+ *       200:
+ *         description: 쿠키 삭제
+ */
+router.get("/restore", authController.getRestore);
+router.post("/restore", authLimiter, authController.restore);
+router.delete("/restore", authController.cancelRestore);
 
 /**
  * @swagger
@@ -321,11 +364,13 @@ router.patch(
  * @swagger
  * /auth/me:
  *   delete:
- *     summary: 회원 탈퇴
+ *     summary: 회원 탈퇴 신청 (30일 유예)
  *     description: |
- *       본인 확인(비밀번호, 비밀번호가 없는 소셜 가입 계정은 가입 이메일) 뒤 계정과 연결된 데이터(학습·프로젝트·지원 내역·단계 기록·면접·이력서·이력서 분석·
- *       채용 공고·적합도 분석·AI 생성 결과)를 한 트랜잭션에서 모두 삭제하고 토큰 쿠키를 지웁니다.
- *       이력서 S3 파일은 DB 삭제 뒤에 지우며, 실패해도 탈퇴는 완료되고 서버 로그에만 남습니다.
+ *       본인 확인(비밀번호, 비밀번호가 없는 소셜 가입 계정은 가입 이메일) 뒤 계정을 30일 유예 상태로 바꾸고 토큰 쿠키를 지웁니다.
+ *       모든 세션이 끊기고, 휴대폰 번호·비밀번호 재설정 링크는 바로 지워집니다.
+ *       유예 중 다시 로그인하면 복구 확인(`/auth/restore`)으로 이어지고, 같은 이메일로 가입·소셜 자동 연결은 409 입니다.
+ *       30일이 지나면 서버의 삭제 작업(하루 1번)이 계정과 연결된 데이터(학습·프로젝트·지원 내역·단계 기록·면접·이력서·이력서 분석·
+ *       채용 공고·적합도 분석·AI 생성 결과)를 삭제하고, 이력서 S3 파일은 DB 삭제 뒤에 지웁니다 (실패는 서버 로그에만 남음).
  *       요청 제한(15분 10회)이 적용됩니다.
  *     tags: [Auth]
  *     security:
@@ -346,7 +391,7 @@ router.patch(
  *                 description: 비밀번호가 없는 소셜 가입 계정 (가입 이메일 재입력)
  *     responses:
  *       200:
- *         description: 탈퇴 완료 (토큰 쿠키 삭제)
+ *         description: 탈퇴 신청 완료 (토큰 쿠키 삭제, `data.deletionScheduledAt` 삭제 예정 시각)
  *       400:
  *         description: 검증 실패 또는 비밀번호 불일치
  *       401:

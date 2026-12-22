@@ -55,6 +55,16 @@ describe("requestPasswordReset() 메일 발송 분기", () => {
     );
   });
 
+  it("탈퇴 유예 중인 계정에는 재설정 링크를 만들지도 보내지도 않는다", async () => {
+    process.env.NODE_ENV = "production";
+    mocks.findUnique.mockResolvedValue({ ...USER, deletedAt: new Date() });
+
+    await requestPasswordReset(USER.email);
+
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
   it("운영 모드에서는 Resend 로 메일을 보낸다", async () => {
     process.env.NODE_ENV = "production";
 

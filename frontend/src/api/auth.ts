@@ -51,9 +51,34 @@ export type UpdateProfileInput = Partial<{
   interestedStack: string[];
 }>;
 
+/**
+ * 로그인 응답. 탈퇴 유예 중인 계정이면 로그인 쿠키 대신 복구 확인 쿠키(10분)를 받고
+ * restoreRequired 로 알려 준다 → 복구 확인 화면(/account/restore)으로 보낸다
+ */
+export type LoginResult = { user: AuthUser } | { restoreRequired: true; deletionScheduledAt: string };
+
 export const login = async (email: string, password: string) => {
-  const response = await api.post<ApiResponse<{ user: AuthUser }>>("/auth/login", { email, password });
+  const response = await api.post<ApiResponse<LoginResult>>("/auth/login", { email, password });
   return response.data;
+};
+
+/** 복구 확인 화면 정보 (복구 확인 쿠키가 없거나 만료면 404) */
+export type RestoreInfo = { email: string; deletionScheduledAt: string };
+
+export const getRestoreInfo = async () => {
+  const response = await api.get<ApiResponse<RestoreInfo>>("/auth/restore");
+  return response.data;
+};
+
+/** 탈퇴 유예 중인 계정 복구 후 로그인 (서버가 로그인 쿠키를 발급한다) */
+export const restoreAccount = async () => {
+  const response = await api.post<ApiResponse<{ user: AuthUser }>>("/auth/restore");
+  return response.data;
+};
+
+/** 복구하지 않고 돌아가기: 복구 확인 쿠키만 지운다 */
+export const cancelRestore = async () => {
+  await api.delete<ApiMessage>("/auth/restore");
 };
 
 export const register = async (data: RegisterRequest) => {
@@ -130,8 +155,13 @@ export const changePassword = async (data: ChangePasswordInput) => {
 /** 탈퇴 본인 확인: 비밀번호, 비밀번호가 없는 소셜 가입 계정은 가입 이메일 */
 export type DeleteAccountInput = { password: string } | { email: string };
 
-/** 회원 탈퇴. 성공하면 서버가 토큰 쿠키를 지운다 */
+/**
+ * 회원 탈퇴 신청. 계정은 30일 유예 뒤 삭제되고(그 전에 로그인하면 복구), 서버가 토큰 쿠키를 지운다.
+ * 응답의 deletionScheduledAt 은 삭제 예정 시각
+ */
 export const deleteAccount = async (confirm: DeleteAccountInput) => {
-  const response = await api.delete<ApiMessage>("/auth/me", { data: confirm });
+  const response = await api.delete<ApiMessage & { data: { deletionScheduledAt: string } }>("/auth/me", {
+    data: confirm,
+  });
   return response.data;
 };

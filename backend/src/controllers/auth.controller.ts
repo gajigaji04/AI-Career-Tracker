@@ -6,6 +6,7 @@ import { agreeToCurrentConsents } from "../services/consent.service";
 import { exportUserData } from "../services/dataExport.service";
 import { PROVIDER_ENUM, isOAuthProviderKey } from "../config/oauth";
 import { AppError } from "../errors/AppError";
+import { RESTORE_TOKEN_TTL_SECONDS } from "../services/accountDeletion.service";
 
 const ACCESS_COOKIE_OPTS = {
   httpOnly: true,
@@ -27,6 +28,24 @@ export const setAuthCookies = (res: Response, tokens: { accessToken: string; ref
   res.cookie("refreshToken", tokens.refreshToken, REFRESH_COOKIE_OPTS);
 };
 
+// 탈퇴 유예 계정의 복구 확인 토큰. 소셜 로그인 콜백(/auth/oauth/...)에서도 심으므로 path 는 "/"
+const RESTORE_COOKIE = "accountRestore";
+
+/** 복구 확인 토큰 쿠키 발급 (비밀번호 로그인·소셜 로그인 공용) */
+export const setRestoreCookie = (res: Response, restoreToken: string) => {
+  res.cookie(RESTORE_COOKIE, restoreToken, {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: process.env.NODE_ENV === "production",
+    maxAge: RESTORE_TOKEN_TTL_SECONDS * 1000,
+    path: "/",
+  });
+};
+
+const clearRestoreCookie = (res: Response) => {
+  res.clearCookie(RESTORE_COOKIE, { httpOnly: true, sameSite: "lax", path: "/" });
+};
+
 const clearAuthCookies = (res: Response) => {
   res.clearCookie("accessToken", { httpOnly: true, sameSite: "lax" });
   res.clearCookie("refreshToken", { httpOnly: true, sameSite: "lax" });
@@ -44,15 +63,50 @@ export const register = async (req: Request, res: Response) => {
 export const login = async (req: Request, res: Response) => {
   const { email, password } = req.body;
 
-  const { accessToken, refreshToken, user } = await authService.login(email, password);
+  const result = await authService.login(email, password);
 
-  res.cookie("accessToken", accessToken, ACCESS_COOKIE_OPTS);
-  res.cookie("refreshToken", refreshToken, REFRESH_COOKIE_OPTS);
+  // 탈퇴 유예 중인 계정: 로그인 쿠키 없이 복구 확인 토큰만 심고, 화면이 복구 확인으로 이동한다
+  if (result.kind === "restore") {
+    clearAuthCookies(res);
+    setRestoreCookie(res, result.restoreToken);
+    res.status(200).json({
+      success: true,
+      data: { restoreRequired: true, deletionScheduledAt: result.deletionScheduledAt },
+    });
+    return;
+  }
+
+  res.cookie("accessToken", result.accessToken, ACCESS_COOKIE_OPTS);
+  res.cookie("refreshToken", result.refreshToken, REFRESH_COOKIE_OPTS);
 
   res.status(200).json({
     success: true,
-    data: { user },
+    data: { user: result.user },
   });
+};
+
+/** 복구 확인 화면 정보 (이메일·삭제 예정 시각) */
+export const getRestore = async (req: Request, res: Response) => {
+  const info = await authService.getRestoreInfo(req.cookies?.[RESTORE_COOKIE] as string | undefined);
+
+  res.status(200).json({ success: true, data: info });
+};
+
+/** 탈퇴 유예 중인 계정 복구 후 로그인 */
+export const restore = async (req: Request, res: Response) => {
+  const { accessToken, refreshToken, user } = await authService.restoreAccount(
+    req.cookies?.[RESTORE_COOKIE] as string | undefined,
+  );
+
+  clearRestoreCookie(res);
+  setAuthCookies(res, { accessToken, refreshToken });
+  res.status(200).json({ success: true, data: { user } });
+};
+
+/** 복구하지 않고 돌아가기: 복구 확인 토큰 쿠키만 지운다 */
+export const cancelRestore = (_req: Request, res: Response) => {
+  clearRestoreCookie(res);
+  res.status(200).json({ success: true });
 };
 
 export const refresh = async (req: Request, res: Response) => {
@@ -172,10 +226,17 @@ export const changePassword = async (req: AuthRequest, res: Response) => {
 };
 
 export const deleteMe = async (req: AuthRequest, res: Response) => {
-  await authService.deleteAccount(req.userId!, req.body as { password?: string; email?: string });
+  const { deletionScheduledAt } = await authService.deleteAccount(
+    req.userId!,
+    req.body as { password?: string; email?: string },
+  );
 
   clearAuthCookies(res);
-  res.status(200).json({ success: true, message: "회원 탈퇴가 완료되었습니다." });
+  res.status(200).json({
+    success: true,
+    message: "탈퇴 신청이 완료되었습니다. 30일 안에 다시 로그인하면 계정을 복구할 수 있습니다.",
+    data: { deletionScheduledAt },
+  });
 };
 
 /** 연결된 소셜 로그인 목록 */

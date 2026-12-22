@@ -14,6 +14,7 @@ import {
   coverLetterController,
   interviewQuestionsController,
   getAiAnalysesController,
+  getAiAnalysisRevisionsController,
   getAiUsageController,
   updateAiAnalysisController,
   deleteAiAnalysisController,
@@ -193,7 +194,9 @@ router.get("/analyses/:applicationId", getAiAnalysesController);
  *   patch:
  *     summary: AI 결과 편집본 저장
  *     description: |
- *       원본(content)은 그대로 두고 편집본(editedContent)만 저장합니다. editedContent 를 null 로 보내면 편집을 지우고 원본을 다시 보여줍니다.
+ *       원본(content)은 그대로 두고 편집본(editedContent)만 저장합니다. editedContent 를 null 로 보내면 편집을 지우고 원본을 다시 보여줍니다 (편집 이력은 남습니다).
+ *       편집본을 저장할 때마다 편집 이력을 1건 남깁니다 (가장 최근 이력과 같은 내용이면 건너뜀, 결과당 최근 20건 유지).
+ *       이력 버전으로 되돌릴 때도 그 내용을 editedContent 로 보내면 됩니다.
  *       외부 AI 호출이 없어서 일일 사용 한도에는 영향이 없습니다.
  *     tags: [AI]
  *     security:
@@ -228,6 +231,45 @@ router.get("/analyses/:applicationId", getAiAnalysesController);
  *         description: AI 결과가 없거나 본인 것이 아님
  */
 router.patch("/analyses/:id", validate(updateAnalysisSchema), updateAiAnalysisController);
+
+/**
+ * @swagger
+ * /ai/analyses/{id}/revisions:
+ *   get:
+ *     summary: AI 결과 편집 이력
+ *     description: 편집본을 저장할 때마다 남은 이력을 최신순으로 돌려줍니다 (결과당 최근 20건). 외부 AI 호출이 없어서 일일 사용 한도에는 영향이 없습니다.
+ *     tags: [AI]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: 이전 응답의 nextCursor. 생략하면 첫 페이지
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *         description: 한 번에 받을 개수. 생략하면 전체 목록 (nextCursor 는 null)
+ *     responses:
+ *       200:
+ *         description: "{ data: [{ id, content, createdAt }], nextCursor }"
+ *       400:
+ *         description: 잘못된 cursor·limit
+ *       401:
+ *         description: 인증 필요
+ *       404:
+ *         description: AI 결과가 없거나 본인 것이 아님
+ */
+router.get("/analyses/:id/revisions", getAiAnalysisRevisionsController);
 
 /**
  * @swagger

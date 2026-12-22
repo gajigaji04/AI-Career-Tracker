@@ -10,6 +10,7 @@ import {
 } from "../hooks/useAI";
 import { flattenPages } from "../hooks/useCursorList";
 import AiUsageNote from "../components/ai/AiUsageNote";
+import AiRevisionList from "../components/ai/AiRevisionList";
 import Badge from "../components/common/Badge";
 import Button from "../components/common/Button";
 import Card from "../components/common/Card";
@@ -26,8 +27,9 @@ import Textarea from "../components/common/Textarea";
 import Spinner from "../components/common/Spinner";
 import { useToast } from "../components/common/Toast";
 import { formatDate } from "../constants/application";
+import { formatDateTimeLabel } from "../utils/date";
 import type { Application } from "../api/application";
-import type { AiAnalysis, AiAnalysisType } from "../api/ai";
+import type { AiAnalysis, AiAnalysisRevision, AiAnalysisType } from "../api/ai";
 import styles from "./AIPage.module.css";
 
 const TYPE_META: Record<AiAnalysisType, { label: string; icon: IconName; description: string }> = {
@@ -52,6 +54,9 @@ export default function AIPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  // 되돌릴 이력 버전 (확인 창을 띄우는 동안)
+  const [restoreTarget, setRestoreTarget] = useState<AiAnalysisRevision | null>(null);
   const { showToast } = useToast();
 
   const history = useAiAnalyses(selectedAppId);
@@ -118,6 +123,20 @@ export default function AIPage() {
     );
   };
 
+  const confirmRestore = () => {
+    if (!activeResult || !restoreTarget) return;
+    updateAnalysis.mutate(
+      { id: activeResult.id, editedContent: restoreTarget.content },
+      {
+        onSuccess: (res) => {
+          setActiveResult(res.data);
+          setShowOriginal(false);
+        },
+        onSettled: () => setRestoreTarget(null),
+      },
+    );
+  };
+
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text).then(
       () => showToast("클립보드에 복사했습니다."),
@@ -166,6 +185,9 @@ export default function AIPage() {
                   편집 취소
                 </Button>
               )}
+              <Button variant="ghost" size="sm" icon="clock" onClick={() => setIsHistoryOpen(true)}>
+                편집 이력
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
@@ -377,6 +399,33 @@ export default function AIPage() {
           </Button>
         </div>
       </Modal>
+
+      <Modal isOpen={isHistoryOpen && !!activeResult} onClose={() => setIsHistoryOpen(false)} title="편집 이력">
+        {activeResult && (
+          <AiRevisionList
+            analysisId={activeResult.id}
+            currentContent={activeResult.editedContent}
+            onRestore={(revision) => {
+              setIsHistoryOpen(false);
+              setRestoreTarget(revision);
+            }}
+          />
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={!!restoreTarget}
+        title="이 버전으로 되돌리기"
+        message={
+          restoreTarget
+            ? `${formatDateTimeLabel(restoreTarget.createdAt)}에 저장한 내용으로 편집본을 바꿀까요? 지금 내용도 이력(또는 AI 원본)에 남아 있어 다시 되돌릴 수 있습니다.`
+            : ""
+        }
+        confirmLabel="되돌리기"
+        loading={updateAnalysis.isPending}
+        onClose={() => setRestoreTarget(null)}
+        onConfirm={confirmRestore}
+      />
 
       <ConfirmDialog
         isOpen={isDeleting}

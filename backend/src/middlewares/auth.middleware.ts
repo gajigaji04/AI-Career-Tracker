@@ -12,6 +12,7 @@ export interface AuthRequest extends Request {
 /**
  * 액세스 토큰을 검증하고, 토큰의 사용자가 아직 존재하는지 확인한다.
  * 탈퇴한 사용자의 남은 토큰은 401 로 막아, 이후 생성 요청이 FK 오류(500)로 떨어지지 않게 한다.
+ * 탈퇴 유예 중(deletedAt)인 계정도 401 이다 (복구 확인 전에는 서비스를 쓸 수 없다).
  */
 export const authenticate = async (
   req: AuthRequest,
@@ -45,10 +46,10 @@ export const authenticate = async (
   try {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, role: true },
+      select: { id: true, role: true, deletedAt: true },
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       return res.status(401).json({
         success: false,
         message: "유효하지 않은 토큰입니다.",
